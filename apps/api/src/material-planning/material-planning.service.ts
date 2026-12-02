@@ -202,6 +202,8 @@ export class MaterialPlanningService {
     // Un material que vuelve a usarse deja de tener destino de retiro.
     if (dto.doNotUse === false) item.disposition = null;
     if (dto.reviewed !== undefined) item.reviewed = dto.reviewed;
+    if (dto.readyToPrint !== undefined) item.readyToPrint = dto.readyToPrint;
+    if (dto.sentToPrint !== undefined) item.sentToPrint = dto.sentToPrint;
     item.updatedAt = new Date();
 
     return this.items.save(item);

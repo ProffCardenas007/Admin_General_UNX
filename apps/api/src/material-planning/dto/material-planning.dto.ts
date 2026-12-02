@@ -105,6 +105,14 @@ export class UpdateMaterialItemDto {
   @IsOptional()
   @IsBoolean()
   reviewed?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  readyToPrint?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  sentToPrint?: boolean;
 }
 
 export class BulkUpdateMaterialItemsDto {

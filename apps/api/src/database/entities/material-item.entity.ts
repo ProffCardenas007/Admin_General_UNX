@@ -32,6 +32,12 @@ export class MaterialItemEntity {
   @Column({ type: 'boolean', default: false })
   reviewed: boolean;
 
+  @Column({ name: 'ready_to_print', type: 'boolean', default: false })
+  readyToPrint: boolean;
+
+  @Column({ name: 'sent_to_print', type: 'boolean', default: false })
+  sentToPrint: boolean;
+
   /** Destino del material retirado: conservar, reutilizar, donar o reciclar. null = por decidir. */
   @Column({ type: 'varchar', length: 20, nullable: true })
   disposition: string | null;

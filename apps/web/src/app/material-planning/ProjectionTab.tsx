@@ -314,6 +314,8 @@ export default function ProjectionTab({ data, program, onProgramChange, filters,
                           <th className="text-right">Falta pedir</th>
                           <th>Estado</th>
                           <th className="text-center">Revisado</th>
+                          <th className="text-center">Listo p/ imprimir</th>
+                          <th className="text-center">Mandado a imprimir</th>
                           <th className="text-center">Retirar</th>
                           <th />
                         </tr>
@@ -389,6 +391,22 @@ export default function ProjectionTab({ data, program, onProgramChange, filters,
                                     checked={item.reviewed}
                                     aria-label={`Revisado: ${item.kind} ${item.module ?? ""}`}
                                     onChange={(event) => actions.updateItem(item.id, { reviewed: event.target.checked })}
+                                  />
+                                </td>
+                                <td className="text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={item.readyToPrint}
+                                    aria-label={`Listo para imprimir: ${item.kind} ${item.module ?? ""}`}
+                                    onChange={(event) => actions.updateItem(item.id, { readyToPrint: event.target.checked })}
+                                  />
+                                </td>
+                                <td className="text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={item.sentToPrint}
+                                    aria-label={`Mandado a imprimir: ${item.kind} ${item.module ?? ""}`}
+                                    onChange={(event) => actions.updateItem(item.id, { sentToPrint: event.target.checked })}
                                   />
                                 </td>
                                 <td className="text-center">

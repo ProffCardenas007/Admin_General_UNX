@@ -29,6 +29,8 @@ export type MaterialItem = {
   doNotUse: boolean;
   disposition: Disposition | null;
   reviewed: boolean;
+  readyToPrint: boolean;
+  sentToPrint: boolean;
   position: number;
   groupIds: string[];
 };

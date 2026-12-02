@@ -144,6 +144,14 @@ async function run() {
     'ALTER TABLE material_items ADD COLUMN IF NOT EXISTS disposition VARCHAR(20)',
   );
 
+  // Seguimiento de impresión por material.
+  await client.query(
+    'ALTER TABLE material_items ADD COLUMN IF NOT EXISTS ready_to_print BOOLEAN NOT NULL DEFAULT FALSE',
+  );
+  await client.query(
+    'ALTER TABLE material_items ADD COLUMN IF NOT EXISTS sent_to_print BOOLEAN NOT NULL DEFAULT FALSE',
+  );
+
   // Inscritos reales por grupo, capturados a mano (null = sin capturar).
   await client.query(
     'ALTER TABLE material_groups ADD COLUMN IF NOT EXISTS enrolled INT',

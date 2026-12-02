@@ -30,7 +30,7 @@ const EMPTY: MaterialPlanningData = {
 };
 
 type ItemPatch = Partial<
-  Pick<MaterialItem, "kind" | "version" | "module" | "available" | "printQty" | "notes" | "doNotUse" | "disposition" | "reviewed">
+  Pick<MaterialItem, "kind" | "version" | "module" | "available" | "printQty" | "notes" | "doNotUse" | "disposition" | "reviewed" | "readyToPrint" | "sentToPrint">
 >;
 
 /**

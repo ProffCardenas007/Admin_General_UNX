@@ -34,6 +34,8 @@ const item = (id: string, extra: Partial<MaterialItem> = {}): MaterialItem => ({
   doNotUse: false,
   disposition: null,
   reviewed: false,
+  readyToPrint: false,
+  sentToPrint: false,
   position: 0,
   groupIds: [],
   ...extra,
