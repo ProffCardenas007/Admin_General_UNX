@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
@@ -308,7 +309,12 @@ export class WorkPlansService {
 
   async update(planId: string, dto: UpdateWorkPlanDto, actor: Actor) {
     const plan = await this.assertPlan(planId, actor);
-    if (dto.name !== undefined) plan.name = dto.name.trim();
+    let linkedProject: ProjectEntity | null = null;
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      linkedProject = await this.findProjectToRename(plan, name);
+      plan.name = name;
+    }
     if (dto.projectId !== undefined) {
       const project = await this.projects.findOne({
         where: { id: dto.projectId },
@@ -319,8 +325,46 @@ export class WorkPlansService {
     if (dto.description !== undefined) {
       plan.description = dto.description.trim();
     }
+    if (linkedProject) {
+      linkedProject.name = plan.name;
+      await this.projects.save(linkedProject);
+    }
     await this.plans.save(plan);
     return this.load(plan);
+  }
+
+  /**
+   * El proyecto creado junto con el plan comparte su nombre: al renombrar el plan
+   * hay que renombrarlo también, o las tareas aparecen bajo el nombre anterior.
+   * Si ya se llamaban distinto, el proyecto se respeta.
+   */
+  private async findProjectToRename(plan: WorkPlanEntity, newName: string) {
+    if (!plan.projectId || !newName || newName === plan.name) return null;
+    const project = await this.projects.findOne({
+      where: { id: plan.projectId },
+    });
+    const normalize = (value: string) => value.trim().toLowerCase();
+    if (!project || normalize(project.name) !== normalize(plan.name)) {
+      return null;
+    }
+
+    if (project.status !== 'done') {
+      const duplicate = await this.projects
+        .createQueryBuilder('project')
+        .where('LOWER(TRIM(project.name)) = LOWER(TRIM(:name))', {
+          name: newName,
+        })
+        .andWhere('project.scope = :scope', { scope: project.scope })
+        .andWhere("project.status <> 'done'")
+        .andWhere('project.id <> :projectId', { projectId: project.id })
+        .getOne();
+      if (duplicate) {
+        throw new ConflictException(
+          'Ya existe un proyecto con ese nombre en esta especialidad',
+        );
+      }
+    }
+    return project;
   }
 
   async remove(planId: string, actor: Actor) {

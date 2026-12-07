@@ -65,3 +65,60 @@ describe('updateCellTask', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe('renaming a plan', () => {
+  function setupRename(projectName: string, duplicate: unknown = null) {
+    const plan = { id: 'p', name: 'Álgebra', projectId: 'pr', ownerId: 'boss' };
+    const project = { id: 'pr', name: projectName, status: 'active' };
+    const query = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue(duplicate),
+    };
+    const plans = {
+      findOne: jest.fn().mockResolvedValue(plan),
+      save: jest.fn(),
+    };
+    const projects = {
+      findOne: jest.fn().mockResolvedValue(project),
+      save: jest.fn(),
+      createQueryBuilder: jest.fn(() => query),
+    };
+    const unused = {} as never;
+    const service = new WorkPlansService(
+      plans as never,
+      unused,
+      unused,
+      unused,
+      unused,
+      projects as never,
+      unused,
+      unused,
+      unused,
+    );
+    jest.spyOn(service as any, 'load').mockResolvedValue(plan);
+    return { service, plans, projects, project };
+  }
+
+  it('renames the project that shares its name', async () => {
+    const { service, projects, project } = setupRename('Álgebra');
+    await service.update('p', { name: 'Geometría' }, actor);
+    expect(project.name).toBe('Geometría');
+    expect(projects.save).toHaveBeenCalledWith(project);
+  });
+
+  it('leaves a project with its own name untouched', async () => {
+    const { service, projects } = setupRename('Cartera 2026');
+    await service.update('p', { name: 'Geometría' }, actor);
+    expect(projects.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects a name already used by another project', async () => {
+    const { service, plans, projects } = setupRename('Álgebra', { id: 'x' });
+    await expect(
+      service.update('p', { name: 'Geometría' }, actor),
+    ).rejects.toThrow('Ya existe');
+    expect(plans.save).not.toHaveBeenCalled();
+    expect(projects.save).not.toHaveBeenCalled();
+  });
+});
