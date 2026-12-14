@@ -21,8 +21,8 @@ export class CreateUserDto {
   @IsEmail()
   email: string;
 
-  @IsIn(['manager', 'lead', 'worker'])
-  role: 'manager' | 'lead' | 'worker';
+  @IsIn(['manager', 'lead', 'worker', 'administrative'])
+  role: 'manager' | 'lead' | 'worker' | 'administrative';
 
   @IsOptional()
   @Transform(({ value }) =>

@@ -127,6 +127,7 @@ const roleOptions = [
   { value: "manager", label: "gerencia" },
   { value: "lead", label: "líder" },
   { value: "worker", label: "colaborador" },
+  { value: "administrative", label: "administrativo" },
 ] as const;
 
 const taskStatusVisuals: Record<TaskStatus, { label: string; icon: string; tone: string }> = {
@@ -765,7 +766,10 @@ export default function CapturePage() {
         role: userForm.role,
         specialties: userForm.role === "lead" ? userForm.specialties : undefined,
         password: userForm.password,
-        teamIds: userForm.teamIds.length > 0 ? userForm.teamIds : undefined,
+        teamIds:
+          userForm.role !== "administrative" && userForm.teamIds.length > 0
+            ? userForm.teamIds
+            : undefined,
       };
 
       await axios.post(`${API_URL}/users`, payload, { headers: authHeaders() });
@@ -1373,7 +1377,17 @@ export default function CapturePage() {
           <div className="mt-5 space-y-3">
             <input className="w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm" placeholder="Nombre completo" value={userForm.fullName} onChange={(event) => setUserForm({ ...userForm, fullName: event.target.value })} />
             <input className="w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm" placeholder="Correo" value={userForm.email} onChange={(event) => setUserForm({ ...userForm, email: event.target.value })} />
-            <select className="w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm" value={userForm.role} onChange={(event) => setUserForm({ ...userForm, role: event.target.value })}>
+            <select
+              className="w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm"
+              value={userForm.role}
+              onChange={(event) =>
+                setUserForm({
+                  ...userForm,
+                  role: event.target.value,
+                  teamIds: event.target.value === "administrative" ? [] : userForm.teamIds,
+                })
+              }
+            >
               {sortByLabel(roleOptions, (option) => option.label).map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
@@ -1420,39 +1434,41 @@ export default function CapturePage() {
               </div>
             ) : null}
             <input className="w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm" placeholder="Contraseña" type="password" value={userForm.password} onChange={(event) => setUserForm({ ...userForm, password: event.target.value })} />
-            <div className="rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-                Equipos (opcional)
-              </p>
-              <div className="grid gap-2 md:grid-cols-2">
-                {teams.map((team) => {
-                  const checked = userForm.teamIds.includes(team.id);
-                  return (
-                    <label key={team.id} className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(event) => {
-                          setUserForm((current) => {
-                            if (event.target.checked) {
+            {userForm.role !== "administrative" ? (
+              <div className="rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+                  Equipos (opcional)
+                </p>
+                <div className="grid gap-2 md:grid-cols-2">
+                  {teams.map((team) => {
+                    const checked = userForm.teamIds.includes(team.id);
+                    return (
+                      <label key={team.id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => {
+                            setUserForm((current) => {
+                              if (event.target.checked) {
+                                return {
+                                  ...current,
+                                  teamIds: [...new Set([...current.teamIds, team.id])],
+                                };
+                              }
                               return {
                                 ...current,
-                                teamIds: [...new Set([...current.teamIds, team.id])],
+                                teamIds: current.teamIds.filter((item) => item !== team.id),
                               };
-                            }
-                            return {
-                              ...current,
-                              teamIds: current.teamIds.filter((item) => item !== team.id),
-                            };
-                          });
-                        }}
-                      />
-                      {team.name}
-                    </label>
-                  );
-                })}
+                            });
+                          }}
+                        />
+                        {team.name}
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : null}
             <button onClick={submitUser} className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white transition hover:brightness-110">Crear usuario</button>
           </div>
         </article>

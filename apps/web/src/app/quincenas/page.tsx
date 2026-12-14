@@ -11,6 +11,7 @@ import { buildWorkDistribution, countsForReports, isTaskInPeriod, reportTaskHour
 type TaskRow = {
   id: string;
   projectId: string;
+  activityType: "revision" | "edicion" | "creacion" | "presentaciones" | "grabacion" | "plataforma" | "administrativo";
   estimatedHours?: string;
   activeSeconds?: number | null;
   timerStartedAt?: string | null;
@@ -104,7 +105,7 @@ export default function QuincenasPage() {
 
     // Tareas: las que vencen dentro de la quincena (o, sin fecha de vencimiento, que se
     // registraron en ella), agrupadas por programa (especialidad del proyecto) y
-    // materia (academia del proyecto). Horas: las del cronómetro si ya se usó; si no,
+    // programa (especialidad del proyecto). Horas: las del cronómetro si ya se usó; si no,
     // las estimadas. (El reporte por usuario sigue usando solo las estimadas.)
     const periodTasks = quincenaRange ? tasks.filter((task) => countsForReports(task) && isTaskInPeriod(task, quincenaRange)) : [];
     const taskHours = periodTasks.map((task) => reportTaskHours(task, loadedAtMs));
@@ -115,20 +116,22 @@ export default function QuincenasPage() {
       return {
         kind: "Tareas",
         program: project?.scope ? specialtyLabels[project.scope] : "Sin programa",
-        subject: project?.code?.trim() || "Sin materia",
+        subject: "",
         hours,
         count: 1,
+        activityType: task.activityType,
       };
     });
 
-    // Clases: sesiones de la quincena, agrupadas por programa y materia.
+    // Clases: sesiones de la quincena, agrupadas por programa.
     const classEntries: WorkEntry[] = classHours.flatMap((person) =>
       person.breakdown.map((row) => ({
         kind: "Clases" as const,
         program: row.program,
-        subject: row.subject ?? "Sin materia",
+        subject: "",
         hours: row.hours,
         count: row.sessionsCount,
+        activityType: row.activityType,
       })),
     );
 
@@ -180,18 +183,17 @@ export default function QuincenasPage() {
 
       autoTable(doc, {
         startY: cursorY + 16,
-        head: [["Tipo", "Programa", "Materia", "Horas", "% del trabajo"]],
+        head: [["Tipo", "Programa", "Horas", "% del trabajo"]],
         body:
           distribution.rows.length === 0
-            ? [["Sin datos", "-", "-", fmtHours(0), fmtPct(0)]]
+            ? [["Sin datos", "-", fmtHours(0), fmtPct(0)]]
             : distribution.rows.map((row) => [
                 row.kind,
                 row.program,
-                row.subject,
                 fmtHours(row.hours),
                 fmtPct(row.pctOfTotal),
               ]),
-        foot: [["Total", "", "", fmtHours(distribution.totalHours), distribution.totalHours > 0 ? "100.0%" : fmtPct(0)]],
+        foot: [["Total", "", fmtHours(distribution.totalHours), distribution.totalHours > 0 ? "100.0%" : fmtPct(0)]],
         styles: { fontSize: 9, cellPadding: 5 },
         headStyles: { fillColor: [47, 111, 237] },
         footStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42] },
@@ -203,13 +205,12 @@ export default function QuincenasPage() {
 
       autoTable(doc, {
         startY: cursorY,
-        head: [["Programa", "Materia", "Horas clases", "Horas tareas", "Horas totales", "% del trabajo"]],
+        head: [["Programa", "Horas clases", "Horas tareas", "Horas totales", "% del trabajo"]],
         body:
           distribution.areas.length === 0
-            ? [["Sin datos", "-", fmtHours(0), fmtHours(0), fmtHours(0), fmtPct(0)]]
+            ? [["Sin datos", fmtHours(0), fmtHours(0), fmtHours(0), fmtPct(0)]]
             : distribution.areas.map((area) => [
                 area.program,
-                area.subject,
                 fmtHours(area.classHours),
                 fmtHours(area.taskHours),
                 fmtHours(area.hours),
@@ -332,7 +333,7 @@ export default function QuincenasPage() {
           <div>
             <h1 className="text-2xl font-semibold">Reporte de gerencia</h1>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              Distribución del trabajo por programa y materia, para repartir los gastos de la quincena.
+              Distribución del trabajo por programa, para repartir los gastos de la quincena.
             </p>
           </div>
           <div className="flex items-center gap-2 print:hidden">
@@ -407,7 +408,7 @@ export default function QuincenasPage() {
       <article className="kpi-card p-5">
         <h2 className="text-lg font-semibold">Distribución de trabajo</h2>
         <p className="mt-1 text-sm text-[var(--ink-muted)]">
-          Horas y porcentaje del trabajo total por tipo, programa y materia.
+          Horas y porcentaje del trabajo total por tipo y programa.
         </p>
 
         <div className="mt-4 overflow-x-auto rounded-2xl border border-[var(--line)] bg-white">
@@ -416,7 +417,6 @@ export default function QuincenasPage() {
               <tr className="border-b border-[var(--line)] bg-[var(--background)]/60 text-left">
                 <th className="px-3 py-3 font-semibold">Tipo</th>
                 <th className="px-3 py-3 font-semibold">Programa</th>
-                <th className="px-3 py-3 font-semibold">Materia</th>
                 <th className="px-3 py-3 text-right font-semibold">Horas</th>
                 <th className="px-3 py-3 text-right font-semibold">% del trabajo</th>
                 <th className="hidden px-3 py-3 font-semibold md:table-cell">
@@ -427,14 +427,14 @@ export default function QuincenasPage() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-4 text-center text-[var(--ink-muted)]">
+                  <td colSpan={5} className="px-3 py-4 text-center text-[var(--ink-muted)]">
                     {classHoursLoading ? "Cargando horas de clase…" : "No hay clases ni tareas para mostrar."}
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => (
                   <tr
-                    key={`${row.kind}-${row.program}-${row.subject}`}
+                    key={`${row.kind}-${row.program}`}
                     className="border-b border-[var(--line)]/50"
                   >
                     <td className="px-3 py-3">
@@ -449,7 +449,6 @@ export default function QuincenasPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3 font-semibold">{row.program}</td>
-                    <td className="px-3 py-3">{row.subject}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{fmtHours(row.hours)}</td>
                     <td className="px-3 py-3 text-right font-semibold tabular-nums">{fmtPct(row.pctOfTotal)}</td>
                     <td className="hidden w-48 px-3 py-3 md:table-cell">
@@ -467,7 +466,7 @@ export default function QuincenasPage() {
             {rows.length > 0 ? (
               <tfoot>
                 <tr className="bg-[var(--background)]/60 font-semibold">
-                  <td className="px-3 py-3" colSpan={3}>Total</td>
+                  <td className="px-3 py-3" colSpan={2}>Total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{fmtHours(totalHours)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">100.0%</td>
                   <td className="hidden md:table-cell" />
@@ -479,9 +478,9 @@ export default function QuincenasPage() {
       </article>
 
       <article className="kpi-card p-5">
-        <h2 className="text-lg font-semibold">Resumen por programa y materia</h2>
+        <h2 className="text-lg font-semibold">Resumen por programa</h2>
         <p className="mt-1 text-sm text-[var(--ink-muted)]">
-          Clases y tareas sumadas por área: el porcentaje con el que se reparte el gasto de cada una.
+          Clases y tareas sumadas por programa: el porcentaje con el que se reparte el gasto.
         </p>
 
         <div className="mt-4 overflow-x-auto rounded-2xl border border-[var(--line)] bg-white">
@@ -489,7 +488,6 @@ export default function QuincenasPage() {
             <thead>
               <tr className="border-b border-[var(--line)] bg-[var(--background)]/60 text-left">
                 <th className="px-3 py-3 font-semibold">Programa</th>
-                <th className="px-3 py-3 font-semibold">Materia</th>
                 <th className="px-3 py-3 text-right font-semibold">Horas clases</th>
                 <th className="px-3 py-3 text-right font-semibold">Horas tareas</th>
                 <th className="px-3 py-3 text-right font-semibold">Horas totales</th>
@@ -499,15 +497,14 @@ export default function QuincenasPage() {
             <tbody>
               {areas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-4 text-center text-[var(--ink-muted)]">
+                  <td colSpan={5} className="px-3 py-4 text-center text-[var(--ink-muted)]">
                     Sin datos.
                   </td>
                 </tr>
               ) : (
                 areas.map((area) => (
-                  <tr key={`${area.program}-${area.subject}`} className="border-b border-[var(--line)]/50">
+                  <tr key={area.program} className="border-b border-[var(--line)]/50">
                     <td className="px-3 py-3 font-semibold">{area.program}</td>
-                    <td className="px-3 py-3">{area.subject}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{fmtHours(area.classHours)}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{fmtHours(area.taskHours)}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{fmtHours(area.hours)}</td>
@@ -523,7 +520,8 @@ export default function QuincenasPage() {
           Clases: sesiones impartidas en la quincena, incluidas coberturas de profesor sustituto. Tareas: las que vencen
           dentro de la quincena (las que no tienen fecha de vencimiento cuentan por su fecha de registro), sin importar
           su estado. Si la tarea ya usó el cronómetro cuentan sus horas ({distribution.timerTasks} tareas); si no, cuentan
-          las horas estimadas ({distribution.estimateTasks} tareas); el programa es la especialidad del proyecto y la materia es su academia.
+          las horas estimadas ({distribution.estimateTasks} tareas). El trabajo marcado como Administrativo no aparece como
+          programa propio y sus horas se reparten por igual entre los programas que tienen actividad en la quincena.
         </p>
       </article>
     </section>

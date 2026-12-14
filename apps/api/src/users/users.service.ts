@@ -121,13 +121,19 @@ export class UsersService {
   findAll(role?: string) {
     const normalizedRole = role?.trim().toLowerCase();
 
-    if (!normalizedRole || normalizedRole === 'all') {
+    if (normalizedRole === 'all') {
       return this.usersRepository.find().then((users) => this.attachTeamIds(users));
+    }
+
+    if (!normalizedRole) {
+      return this.usersRepository
+        .find({ where: { role: In(['manager', 'lead', 'worker']) } })
+        .then((users) => this.attachTeamIds(users));
     }
 
     if (!this.isUserRole(normalizedRole)) {
       throw new BadRequestException(
-        'Invalid role filter. Use manager, lead, worker or all',
+        'Invalid role filter. Use manager, lead, worker, administrative or all',
       );
     }
 
@@ -137,7 +143,12 @@ export class UsersService {
   }
 
   private isUserRole(role: string): role is UserEntity['role'] {
-    return role === 'manager' || role === 'lead' || role === 'worker';
+    return (
+      role === 'manager' ||
+      role === 'lead' ||
+      role === 'worker' ||
+      role === 'administrative'
+    );
   }
 
   findByEmail(email: string) {
@@ -179,13 +190,21 @@ export class UsersService {
       specialty:
         dto.role === 'lead' ? (normalizedSpecialties[0] ?? null) : null,
       specialties: dto.role === 'lead' ? normalizedSpecialties : null,
-      classSubjects: dto.classSubjects?.length ? dto.classSubjects : null,
+      classSubjects:
+        dto.role === 'administrative'
+          ? null
+          : dto.classSubjects?.length
+            ? dto.classSubjects
+            : null,
       passwordHash,
       isActive: true,
     });
     const savedUser = await this.usersRepository.save(user);
 
-    const normalizedTeamIds = this.normalizeTeamIdsInput(dto.teamIds, dto.teamId);
+    const normalizedTeamIds =
+      dto.role === 'administrative'
+        ? []
+        : this.normalizeTeamIdsInput(dto.teamIds, dto.teamId);
     await this.ensureTeamsExist(normalizedTeamIds);
     await this.setUserTeams(savedUser.id, normalizedTeamIds);
 
@@ -250,7 +269,9 @@ export class UsersService {
       user.specialties = null;
     }
 
-    if (typeof dto.classSubjects !== 'undefined') {
+    if (user.role === 'administrative') {
+      user.classSubjects = null;
+    } else if (typeof dto.classSubjects !== 'undefined') {
       user.classSubjects = dto.classSubjects?.length ? dto.classSubjects : null;
     }
 
@@ -267,7 +288,9 @@ export class UsersService {
     const hasTeamChange =
       typeof dto.teamIds !== 'undefined' || typeof dto.teamId !== 'undefined';
 
-    if (hasTeamChange) {
+    if (savedUser.role === 'administrative') {
+      await this.setUserTeams(savedUser.id, []);
+    } else if (hasTeamChange) {
       const normalizedTeamIds = this.normalizeTeamIdsInput(dto.teamIds ?? null, dto.teamId ?? null);
       await this.ensureTeamsExist(normalizedTeamIds);
       await this.setUserTeams(savedUser.id, normalizedTeamIds);

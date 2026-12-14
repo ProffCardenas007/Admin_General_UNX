@@ -129,6 +129,16 @@ body {
   padding: 0.52rem 0;
 }
 
+.app-sidebar--collapsed .app-sidebar-subnav {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
+
+.app-sidebar--collapsed .app-sidebar-caret {
+  display: none;
+}
+
 /* Centrar botón de logout cuando está colapsado */
 .app-sidebar--collapsed .app-sidebar-logout {
   justify-content: center;
@@ -187,6 +197,37 @@ body {
   height: 1px;
   background: var(--line);
   margin: 0.25rem 0;
+}
+
+.app-sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.app-sidebar-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-left: 0.65rem;
+  padding-left: 0.35rem;
+  border-left: 1px solid var(--line);
+}
+
+.app-sidebar-item--nested {
+  padding: 0.45rem 0.6rem;
+  font-size: 0.81rem;
+}
+
+.app-sidebar-caret {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.app-sidebar-caret--open {
+  transform: rotate(90deg);
 }
 
 .app-sidebar-item {

@@ -39,7 +39,12 @@ function LoginForm() {
         : specialty
           ? [specialty]
           : [];
-      const nextRoute = role === "worker" ? "/tasks" : "/dashboard";
+      const nextRoute =
+        role === "administrative"
+          ? "/academic/reservations"
+          : role === "worker"
+            ? "/tasks"
+            : "/dashboard";
       storeSession({ token: accessToken, email, role, specialty, specialties });
       router.replace(nextRoute);
     } catch {

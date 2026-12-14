@@ -13,7 +13,7 @@ type UserRow = {
   id: string;
   fullName: string;
   email: string;
-  role: "manager" | "lead" | "worker";
+  role: "manager" | "lead" | "worker" | "administrative";
   specialty?: LeadSpecialty | null;
   specialties?: LeadSpecialty[] | null;
   classSubjects?: string[] | null;
@@ -68,6 +68,7 @@ const roleLabels: Record<UserRow["role"], string> = {
   manager: "gerencia",
   lead: "lider",
   worker: "colaborador",
+  administrative: "administrativo",
 };
 
 const activityTypeLabels: Record<TaskStatsRow["activityType"], string> = {
@@ -165,7 +166,7 @@ export default function UsersPage() {
       try {
         const headers = authHeaders();
         const [usersResponse, taskResponse, teamsResponse] = await Promise.all([
-          axios.get(`${API_URL}/users`, { headers }),
+          axios.get(`${API_URL}/users`, { headers, params: { role: "all" } }),
           axios.get(`${API_URL}/tasks`, { headers }),
           axios.get(`${API_URL}/teams`, { headers }),
         ]);
@@ -181,7 +182,9 @@ export default function UsersPage() {
             return current;
           }
 
-          const firstCandidate = loadedUsers.find((user) => user.role !== "manager");
+          const firstCandidate = loadedUsers.find(
+            (user) => user.role !== "manager" && user.role !== "administrative",
+          );
           return firstCandidate?.id ?? loadedUsers[0]?.id ?? "";
         });
         setUserDrafts(
@@ -229,7 +232,10 @@ export default function UsersPage() {
       users
         .filter(
           (user) =>
-            user.role !== "manager" && user.isActive && !activeTaskUserIds.has(user.id),
+            user.role !== "manager" &&
+            user.role !== "administrative" &&
+            user.isActive &&
+            !activeTaskUserIds.has(user.id),
         )
         .map((user) => user.id),
     );
@@ -441,8 +447,8 @@ export default function UsersPage() {
       fullName: draft.fullName,
       role: draft.role,
       specialties: draft.role === "lead" ? draft.specialties : null,
-      classSubjects: draft.classSubjects,
-      teamIds: draft.teamIds,
+      classSubjects: draft.role === "administrative" ? null : draft.classSubjects,
+      teamIds: draft.role === "administrative" ? [] : draft.teamIds,
       isActive: draft.isActive,
       password: draft.password.trim().length > 0 ? draft.password : undefined,
     };
@@ -667,6 +673,7 @@ export default function UsersPage() {
             <option value="worker">colaborador</option>
             <option value="manager">gerencia</option>
             <option value="lead">lider</option>
+            <option value="administrative">administrativo</option>
           </select>
           <select
             name="users-status-filter"
@@ -764,7 +771,10 @@ export default function UsersPage() {
             >
               <option value="">Selecciona un usuario</option>
               {sortByLabel(users
-                .filter((user) => user.role !== "manager"), (user) => user.fullName).map((user) => (
+                .filter(
+                  (user) =>
+                    user.role !== "manager" && user.role !== "administrative",
+                ), (user) => user.fullName).map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.fullName} ({roleLabels[user.role]})
                   </option>
@@ -980,6 +990,14 @@ export default function UsersPage() {
                                     event.target.value === "lead"
                                       ? (current[user.id]?.specialties ?? toDraftSpecialties(user))
                                       : [],
+                                  classSubjects:
+                                    event.target.value === "administrative"
+                                      ? []
+                                      : (current[user.id]?.classSubjects ?? user.classSubjects ?? []),
+                                  teamIds:
+                                    event.target.value === "administrative"
+                                      ? []
+                                      : (current[user.id]?.teamIds ?? user.teamIds ?? []),
                                 },
                               }))
                             }
@@ -988,6 +1006,7 @@ export default function UsersPage() {
                             <option value="worker">{roleLabels.worker}</option>
                             <option value="manager">{roleLabels.manager}</option>
                             <option value="lead">{roleLabels.lead}</option>
+                            <option value="administrative">{roleLabels.administrative}</option>
                           </select>
                           {(userDrafts[user.id]?.role ?? user.role) === "lead" ? (
                             <div className="rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs">
@@ -1048,7 +1067,7 @@ export default function UsersPage() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {isManager ? (
+                      {isManager && (userDrafts[user.id]?.role ?? user.role) !== "administrative" ? (
                         <div className="grid gap-1">
                           {CLASS_SUBJECT_OPTIONS.map((subjectName) => {
                             const selectedSubjects = userDrafts[user.id]?.classSubjects ?? user.classSubjects ?? [];
@@ -1083,12 +1102,16 @@ export default function UsersPage() {
                         </div>
                       ) : (
                         <span className="text-xs text-[var(--ink-muted)]">
-                          {(user.classSubjects ?? []).length > 0 ? user.classSubjects!.join(", ") : "Sin materias"}
+                          {(userDrafts[user.id]?.role ?? user.role) === "administrative"
+                            ? "No aplica"
+                            : (user.classSubjects ?? []).length > 0
+                              ? user.classSubjects!.join(", ")
+                              : "Sin materias"}
                         </span>
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {isManager ? (
+                      {isManager && (userDrafts[user.id]?.role ?? user.role) !== "administrative" ? (
                         <div className="space-y-1">
                           {teams.length === 0 ? (
                             <span className="text-xs text-[var(--ink-muted)]">Sin equipos</span>
@@ -1138,7 +1161,9 @@ export default function UsersPage() {
                         </div>
                       ) : (
                         <span className="text-sm text-[var(--ink-muted)]">
-                          {(user.teamIds ?? []).length > 0
+                          {(userDrafts[user.id]?.role ?? user.role) === "administrative"
+                            ? "No aplica"
+                            : (user.teamIds ?? []).length > 0
                             ? teams
                                 .filter((team) => (user.teamIds ?? []).includes(team.id))
                                 .map((team) => team.name)

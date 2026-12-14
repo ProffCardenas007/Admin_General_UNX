@@ -4,6 +4,7 @@ type MigrationModule = { run: () => Promise<void> };
 
 const MIGRATION_SCRIPTS = [
   'migrate-dynamic-specialties.js',
+  'migrate-administrative-role.js',
   'migrate-project-uniqueness.js',
   'migrate-task-activity.js',
   'migrate-task-timer.js',
@@ -23,6 +24,7 @@ const MIGRATION_SCRIPTS = [
   'migrate-evaluation-cards.js',
   'migrate-task-approval.js',
   'migrate-material-planning.js',
+  'migrate-academic-reservations.js',
 ];
 
 export async function runStartupMigrations() {

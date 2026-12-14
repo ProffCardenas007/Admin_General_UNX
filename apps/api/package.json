@@ -10,6 +10,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "migrate:dynamic-specialties": "node scripts/migrate-dynamic-specialties.js",
+    "migrate:administrative-role": "node scripts/migrate-administrative-role.js",
     "migrate:specialties:v2": "node scripts/migrate-specialties-v2.js",
     "migrate:task-activity": "node scripts/migrate-task-activity.js",
     "migrate:work-plans": "node scripts/migrate-work-plans.js",

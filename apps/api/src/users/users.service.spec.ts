@@ -8,23 +8,32 @@ import { SpecialtyEntity } from '../database/entities/specialty.entity';
 
 describe('UsersService', () => {
   let service: UsersService;
+  let usersRepository: { find: jest.Mock };
+  let teamMembersRepository: { find: jest.Mock };
 
   beforeEach(async () => {
+    usersRepository = { find: jest.fn().mockResolvedValue([]) };
+    teamMembersRepository = { find: jest.fn().mockResolvedValue([]) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
-        UserEntity,
-        TeamEntity,
-        TeamMemberEntity,
-        SpecialtyEntity,
-      ].map((provider) =>
-        provider === UsersService
-          ? provider
-          : {
-              provide: getRepositoryToken(provider),
-              useValue: {},
-            },
-      ),
+        {
+          provide: getRepositoryToken(UserEntity),
+          useValue: usersRepository,
+        },
+        {
+          provide: getRepositoryToken(TeamEntity),
+          useValue: {},
+        },
+        {
+          provide: getRepositoryToken(TeamMemberEntity),
+          useValue: teamMembersRepository,
+        },
+        {
+          provide: getRepositoryToken(SpecialtyEntity),
+          useValue: {},
+        },
+      ],
     }).compile();
 
     service = module.get<UsersService>(UsersService);
@@ -32,5 +41,19 @@ describe('UsersService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it('keeps administrative users out of the default operational list', async () => {
+    await service.findAll();
+
+    expect(usersRepository.find).toHaveBeenCalledWith({
+      where: { role: expect.anything() },
+    });
+  });
+
+  it('includes administrative users when management requests all roles', async () => {
+    await service.findAll('all');
+
+    expect(usersRepository.find).toHaveBeenCalledWith();
   });
 });

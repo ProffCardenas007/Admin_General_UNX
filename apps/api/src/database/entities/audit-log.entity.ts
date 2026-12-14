@@ -22,7 +22,7 @@ export class AuditLogEntity {
   @Column({
     name: 'actor_role',
     type: 'enum',
-    enum: ['manager', 'lead', 'worker'],
+    enum: ['manager', 'lead', 'worker', 'administrative'],
     enumName: 'user_role',
   })
   actorRole: UserRole;

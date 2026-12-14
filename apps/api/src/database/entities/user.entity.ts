@@ -7,7 +7,7 @@ import {
 } from 'typeorm';
 import type { LeadSpecialty } from '../../common/specialties';
 
-export type UserRole = 'manager' | 'lead' | 'worker';
+export type UserRole = 'manager' | 'lead' | 'worker' | 'administrative';
 
 @Entity({ name: 'users' })
 export class UserEntity {
@@ -31,7 +31,7 @@ export class UserEntity {
 
   @Column({
     type: 'enum',
-    enum: ['manager', 'lead', 'worker'],
+    enum: ['manager', 'lead', 'worker', 'administrative'],
     enumName: 'user_role',
   })
   role: UserRole;

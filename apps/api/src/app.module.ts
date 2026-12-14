@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AcademicReservationsModule } from './academic-reservations/academic-reservations.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { ProjectsModule } from './projects/projects.module';
@@ -15,6 +16,8 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { TeamsModule } from './teams/teams.module';
 import { UserEntity } from './database/entities/user.entity';
+import { AcademicResourceEntity } from './database/entities/academic-resource.entity';
+import { AcademicResourceReservationEntity } from './database/entities/academic-resource-reservation.entity';
 import { ProjectEntity } from './database/entities/project.entity';
 import { TaskEntity } from './database/entities/task.entity';
 import { TaskUpdateEntity } from './database/entities/task-update.entity';
@@ -93,6 +96,8 @@ import { MaterialPlanningModule }from './material-planning/material-planning.mod
           autoLoadEntities: false,
           entities: [
             UserEntity,
+            AcademicResourceEntity,
+            AcademicResourceReservationEntity,
             ProjectEntity,
             TaskEntity,
             TaskUpdateEntity,
@@ -135,6 +140,7 @@ import { MaterialPlanningModule }from './material-planning/material-planning.mod
       },
     }),
     AuthModule,
+    AcademicReservationsModule,
     UsersModule,
     ProjectsModule,
     TasksModule,

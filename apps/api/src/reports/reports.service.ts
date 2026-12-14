@@ -157,7 +157,10 @@ export class ReportsService {
       ),
     };
 
-    const activeUsers = users.filter((user) => user.role !== 'manager');
+    const activeUsers = users.filter(
+      (user) =>
+        user.role !== 'manager' && user.role !== 'administrative',
+    );
     const rows = activeUsers
       .map((user) => {
         const userTasks = tasks.filter((task) => task.assigneeId === user.id);
@@ -447,7 +450,10 @@ export class ReportsService {
         where: { isActive: true },
         order: { fullName: 'ASC' },
       })
-    ).filter((user) => user.role !== 'manager');
+    ).filter(
+      (user) =>
+        user.role !== 'manager' && user.role !== 'administrative',
+    );
 
     const tasksQb = this.tasksRepository
       .createQueryBuilder('task')

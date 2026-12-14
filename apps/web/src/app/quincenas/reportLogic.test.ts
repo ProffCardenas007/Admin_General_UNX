@@ -39,9 +39,8 @@ describe("work distribution for the expense report", () => {
     { kind: "Tareas", program: "PAA", subject: "Inglés", hours: Number.NaN, count: 1 },
   ]);
 
-  it("merges equivalent subjects and keeps readable labels", () => {
+  it("merges work by program and keeps readable labels", () => {
     const paaMathClasses = distribution.rows.find((row) => row.kind === "Clases" && row.program === "PAA");
-    assert.equal(paaMathClasses?.subject, "Matemáticas");
     assert.equal(paaMathClasses?.hours, 25);
     assert.equal(paaMathClasses?.count, 10);
   });
@@ -50,9 +49,9 @@ describe("work distribution for the expense report", () => {
     assert.equal(distribution.totalHours, 100);
     assert.equal(distribution.classHours, 35);
     assert.equal(distribution.taskHours, 65);
-    const paaMathTasks = distribution.rows.find((row) => row.kind === "Tareas" && row.subject === "Matemáticas");
-    assert.equal(paaMathTasks?.pctOfTotal, 15);
-    assert.ok(Math.abs((paaMathTasks?.pctOfKind ?? 0) - (15 / 65) * 100) < 1e-9);
+    const paaTasks = distribution.rows.find((row) => row.kind === "Tareas" && row.program === "PAA");
+    assert.equal(paaTasks?.pctOfTotal, 65);
+    assert.equal(paaTasks?.pctOfKind, 100);
     const sum = distribution.rows.reduce((acc, row) => acc + row.pctOfTotal, 0);
     assert.ok(Math.abs(sum - 100) < 1e-9);
   });
@@ -61,18 +60,33 @@ describe("work distribution for the expense report", () => {
     assert.deepEqual(
       distribution.rows.map((row) => `${row.kind} ${row.program} ${row.subject}`),
       [
-        "Tareas PAA Inglés",
-        "Clases PAA Matemáticas",
-        "Tareas PAA Matemáticas",
-        "Clases EXANI-II Español",
+        "Clases PAA ",
+        "Tareas PAA ",
+        "Clases EXANI-II ",
       ],
     );
     assert.deepEqual(
-      distribution.areas.map((area) => [area.subject, area.classHours, area.taskHours, area.pctOfTotal]),
+      distribution.areas.map((area) => [area.program, area.classHours, area.taskHours, area.pctOfTotal]),
       [
-        ["Inglés", 0, 50, 50],
-        ["Matemáticas", 25, 15, 40],
-        ["Español", 10, 0, 10],
+        ["PAA", 25, 65, 90],
+        ["EXANI-II", 10, 0, 10],
+      ],
+    );
+  });
+
+  it("distributes administrative hours equally across regular programs", () => {
+    const result = buildWorkDistribution([
+      { kind: "Tareas", program: "PAA", subject: "Matemáticas", hours: 20, count: 1 },
+      { kind: "Clases", program: "EXANI-II", subject: "Español", hours: 10, count: 2 },
+      { kind: "Tareas", program: "PAA", subject: "Proyecto", hours: 12, count: 1, activityType: "administrativo" },
+    ]);
+
+    assert.equal(result.totalHours, 42);
+    assert.deepEqual(
+      result.areas.map((area) => [area.program, area.hours, area.pctOfTotal]),
+      [
+        ["PAA", 26, 61.904761904761905],
+        ["EXANI-II", 16, 38.095238095238095],
       ],
     );
   });

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { MessageConversationParticipantEntity } from '../database/entities/message-conversation-participant.entity';
 import { MessageConversationEntity } from '../database/entities/message-conversation.entity';
 import { MessageEntity } from '../database/entities/message.entity';
@@ -37,7 +37,7 @@ export class MessagingService {
   listUsers(actor: MessagingActor) {
     return this.usersRepository
       .find({
-        where: { isActive: true },
+        where: { isActive: true, role: Not('administrative') },
         select: { id: true, fullName: true, role: true },
         order: { fullName: 'ASC' },
       })
@@ -104,7 +104,11 @@ export class MessagingService {
     }
 
     const recipient = await this.usersRepository.findOne({
-      where: { id: dto.recipientId, isActive: true },
+      where: {
+        id: dto.recipientId,
+        isActive: true,
+        role: Not('administrative'),
+      },
       select: { id: true },
     });
     if (!recipient) {

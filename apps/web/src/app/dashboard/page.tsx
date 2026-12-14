@@ -14,6 +14,10 @@ import UserStats from "./UserStats";
 import { getCurrentFortnight } from "./metrics";
 import { useDashboardData } from "./useDashboardData";
 
+const hoursFormatter = new Intl.NumberFormat("es-MX", {
+  maximumFractionDigits: 2,
+});
+
 export default function DashboardPage() {
   const currentFortnight = useMemo(() => getCurrentFortnight(), []);
   const {
@@ -103,6 +107,16 @@ export default function DashboardPage() {
         ) : null}
       </section>
 
+      {role === "manager" || role === "lead" ? (
+        <FortnightActivities
+          users={users}
+          tasks={fortnightTasks}
+          classHours={classHours}
+          projectsById={projectsById}
+          fortnight={currentFortnight}
+        />
+      ) : null}
+
       <section id="resumen" className="grid gap-4 md:grid-cols-2 xl:grid-cols-5 scroll-mt-6">
         {[
           {
@@ -127,7 +141,7 @@ export default function DashboardPage() {
           },
           {
             label: "Horas registradas",
-            value: summary?.hoursWorked ?? 0,
+            value: hoursFormatter.format(summary?.hoursWorked ?? 0),
             tone: "text-[var(--accent-2)]",
           },
         ].map((card, index) => (
@@ -164,16 +178,6 @@ export default function DashboardPage() {
       </section>
 
       {role === "manager" ? <TeamAlerts users={users} tasks={tasks} /> : null}
-
-      {role === "manager" || role === "lead" ? (
-        <FortnightActivities
-          users={users}
-          tasks={fortnightTasks}
-          classHours={classHours}
-          projectsById={projectsById}
-          fortnight={currentFortnight}
-        />
-      ) : null}
 
       {role === "manager" ? (
         <UserStats users={users} tasks={tasks} projectsById={projectsById} />

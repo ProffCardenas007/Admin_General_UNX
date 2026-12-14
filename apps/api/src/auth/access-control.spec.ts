@@ -3,6 +3,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
 import { ROLES_KEY, UserRole } from './roles.decorator';
 import { AuditLogsController } from '../audit-logs/audit-logs.controller';
+import { AcademicReservationsController } from '../academic-reservations/academic-reservations.controller';
 import { ClassPlanningController } from '../class-planning/class-planning.controller';
 import { DashboardController } from '../dashboard/dashboard.controller';
 import { ImportsController } from '../imports/imports.controller';
@@ -19,6 +20,7 @@ import { UsersController } from '../users/users.controller';
 
 // Every controller except login and the health check must sit behind both guards.
 const protectedControllers = [
+  AcademicReservationsController,
   AuditLogsController,
   ClassPlanningController,
   DashboardController,
@@ -62,6 +64,43 @@ describe('access control', () => {
     [ReportsController, 'getHoursDeviation'],
   ] as const)('%p.%s is manager-only', (controller, method) => {
     expect(rolesOf(controller, method)).toEqual(['manager']);
+  });
+
+  it.each([
+    'listResources',
+    'listManagedResources',
+    'createResource',
+    'updateResource',
+    'listReservations',
+    'createReservation',
+    'cancelReservation',
+  ] as const)(
+    'AcademicReservationsController.%s allows the administrative role',
+    (method) => {
+      expect(rolesOf(AcademicReservationsController, method)).toContain(
+        'administrative',
+      );
+    },
+  );
+
+  it.each(
+    protectedControllers
+      .filter((controller) => controller !== AcademicReservationsController)
+      .flatMap((controller) =>
+        Object.getOwnPropertyNames(controller.prototype)
+          .filter((method) => {
+            const handler = (
+              controller.prototype as unknown as Record<string, unknown>
+            )[method];
+            return (
+              typeof handler === 'function' &&
+              Reflect.getMetadata('path', handler as object) !== undefined
+            );
+          })
+          .map((method) => [controller, method] as const),
+      ),
+  )('%p.%s excludes the administrative role', (controller, method) => {
+    expect(rolesOf(controller, method) ?? []).not.toContain('administrative');
   });
 
   // Planning actions: workers must never reach them.

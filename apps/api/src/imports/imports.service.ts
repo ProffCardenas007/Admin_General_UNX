@@ -97,7 +97,9 @@ export class ImportsService {
       );
     }
 
-    const users = await this.usersRepository.find();
+    const users = (await this.usersRepository.find()).filter(
+      (user) => user.role !== 'administrative',
+    );
     const usersByName = new Map(
       users.map((user) => [this.normalizeIdentity(user.fullName), user]),
     );

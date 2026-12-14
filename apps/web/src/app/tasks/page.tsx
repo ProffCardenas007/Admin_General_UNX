@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import axios from "axios";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { API_URL, authHeaders, getStoredEmail, getStoredRole, getStoredToken, getStoredUserId } from "../../lib/api";
 import { extractErrorMessage } from "../../lib/http";
@@ -1550,16 +1551,21 @@ export default function TasksPage() {
                 : "Vista y filtrado detallado de todas las tareas."}
             </p>
           </div>
-          {role === "lead" || role === "worker" ? (
-            <button
-              type="button"
-              onClick={() => setSelfReportOpen(true)}
-              className="ui-btn ui-btn-secondary ui-btn-sm self-start md:self-auto"
-              title="Para trabajo que hiciste y nadie te asignó; gerencia lo aprueba"
-            >
-              + Registrar actividad
-            </button>
-          ) : null}
+          <div className="flex flex-wrap gap-2 self-start md:self-auto">
+            <Link href="/calendar" className="ui-btn ui-btn-primary ui-btn-sm">
+              Calendario
+            </Link>
+            {role === "lead" || role === "worker" ? (
+              <button
+                type="button"
+                onClick={() => setSelfReportOpen(true)}
+                className="ui-btn ui-btn-secondary ui-btn-sm"
+                title="Para trabajo que hiciste y nadie te asignó; gerencia lo aprueba"
+              >
+                + Registrar actividad
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {error ? (

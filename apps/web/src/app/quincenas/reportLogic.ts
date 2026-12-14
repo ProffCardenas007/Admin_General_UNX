@@ -37,7 +37,7 @@ export const groupHoursByLabel = (rows: LabeledHours[]) => {
 
 // ---------------------------------------------------------------------------
 // Distribución de trabajo para el reporte quincenal de gastos.
-// Cada renglón es Tipo (Clases | Tareas) + Programa (PAA, EXANI-II…) + Materia.
+// Cada renglón es Tipo (Clases | Tareas) + Programa (PAA, EXANI-II…).
 // ---------------------------------------------------------------------------
 
 export type WorkKind = "Clases" | "Tareas";
@@ -49,6 +49,7 @@ export type WorkEntry = {
   hours: number;
   /** Clases impartidas o tareas registradas que aportan al renglón. */
   count: number;
+  activityType?: string;
 };
 
 export type WorkDistributionRow = WorkEntry & {
@@ -89,12 +90,18 @@ const pct = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 :
 
 export const buildWorkDistribution = (entries: WorkEntry[]): WorkDistribution => {
   const byRow = new Map<string, WorkEntry>();
+  const administrativeEntries: WorkEntry[] = [];
 
   entries.forEach((entry) => {
     const hours = Number.isFinite(entry.hours) ? Math.max(0, entry.hours) : 0;
     const program = cleanLabel(entry.program) || "Sin programa";
-    const subject = cleanLabel(entry.subject) || "Sin materia";
-    const key = `${entry.kind}|${areaKey(program, subject)}`;
+    if (normalizeDistributionLabel(entry.activityType ?? "") === "administrativo") {
+      if (hours > 0) administrativeEntries.push({ ...entry, program, hours });
+      return;
+    }
+
+    const subject = "";
+    const key = `${entry.kind}|${normalizeDistributionLabel(program)}`;
     const current = byRow.get(key);
 
     if (!current) {
@@ -105,8 +112,31 @@ export const buildWorkDistribution = (entries: WorkEntry[]): WorkDistribution =>
     current.hours += hours;
     current.count += entry.count;
     current.program = pick(current.program, program);
-    current.subject = pick(current.subject, subject);
   });
+
+  const regularPrograms = new Map<string, string>();
+  [...byRow.values()].forEach((row) => {
+    const key = normalizeDistributionLabel(row.program);
+    if (!regularPrograms.has(key)) regularPrograms.set(key, row.program);
+  });
+
+  const administrativePrograms = [...regularPrograms.values()];
+  if (administrativeEntries.length > 0 && administrativePrograms.length > 0) {
+    administrativeEntries.forEach((entry) => {
+      const splitHours = entry.hours / administrativePrograms.length;
+      const splitCount = entry.count / administrativePrograms.length;
+      administrativePrograms.forEach((program) => {
+        const key = `${entry.kind}|${normalizeDistributionLabel(program)}`;
+        const current = byRow.get(key);
+        if (!current) {
+          byRow.set(key, { kind: entry.kind, program, subject: "", hours: splitHours, count: splitCount });
+          return;
+        }
+        current.hours += splitHours;
+        current.count += splitCount;
+      });
+    });
+  }
 
   const merged = [...byRow.values()];
   const classHours = merged.filter((row) => row.kind === "Clases").reduce((sum, row) => sum + row.hours, 0);

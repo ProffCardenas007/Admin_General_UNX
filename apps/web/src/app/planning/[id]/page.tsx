@@ -326,7 +326,11 @@ function CellModal({
                   onClick={() => {
                     setStatus(s);
                     if (s === "assigned") {
-                      setAssignment(plannedAssigneeId || AVAILABLE_TASK);
+                      const nextAssignment = plannedAssigneeId || AVAILABLE_TASK;
+                      setPlannedAssigneeId(nextAssignment);
+                      setAssignment(nextAssignment);
+                    } else if (plannedAssigneeId === AVAILABLE_TASK) {
+                      setPlannedAssigneeId("");
                     }
                   }}
                   className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${
@@ -354,7 +358,7 @@ function CellModal({
                 onChange={(event) => setTaskAssigneeId(event.target.value)}
                 className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2"
               >
-                {!cell?.taskAssigneeId && <option value="">Tarea disponible (sin responsable)</option>}
+                {!cell?.taskAssigneeId && <option value="">Tarea flotante (sin responsable)</option>}
                 {sortByLabel(users, (user) => user.fullName).map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.fullName} ({roleLabels[user.role]})
@@ -431,7 +435,7 @@ function CellModal({
 
         {!locked && (status === "unassigned" || status === "assigned") && (
           <label className="flex flex-col gap-1 text-sm">
-            Persona prevista
+            {status === "assigned" ? "Responsable" : "Persona prevista"}
             <select
               value={plannedAssigneeId}
               onChange={(event) => {
@@ -443,7 +447,11 @@ function CellModal({
               required={status === "assigned"}
               className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2"
             >
-              <option value="">Selecciona la persona pensada para esta tarea</option>
+              {status === "assigned" ? (
+                <option value={AVAILABLE_TASK}>Tarea flotante (sin responsable)</option>
+              ) : (
+                <option value="">Selecciona la persona pensada para esta tarea</option>
+              )}
               {sortByLabel(users, (user) => user.fullName).map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.fullName} ({roleLabels[user.role]})
@@ -452,7 +460,9 @@ function CellModal({
             </select>
             <span className="text-xs text-[var(--ink-muted)]">
               {status === "assigned"
-                ? "Esta persona será responsable de la tarea."
+                ? plannedAssigneeId === AVAILABLE_TASK
+                  ? "Cualquier colaborador podrá tomarla; al hacerlo, su nombre aparecerá en esta planeación."
+                  : "Esta persona será responsable de la tarea."
                 : "Puedes registrar a la persona contemplada; todavía no se crea ni asigna una tarea."}
             </span>
           </label>
@@ -473,11 +483,14 @@ function CellModal({
               Responsable
               <select
                 value={assignment}
-                onChange={(event) => setAssignment(event.target.value)}
+                onChange={(event) => {
+                  setAssignment(event.target.value);
+                  setPlannedAssigneeId(event.target.value);
+                }}
                 required
                 className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2"
               >
-                <option value={AVAILABLE_TASK}>Tarea disponible (sin responsable)</option>
+                <option value={AVAILABLE_TASK}>Tarea flotante (sin responsable)</option>
                 {sortByLabel(users, (user) => user.fullName).map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.fullName} ({roleLabels[user.role]})
@@ -656,6 +669,16 @@ export default function PlanGridPage() {
     }
   }, [base, id]);
 
+  const refreshPlan = useCallback(async () => {
+    try {
+      const response = await axios.get<PlanDetail>(`${base}/${id}`, { headers: authHeaders() });
+      setPlan(response.data);
+      setError("");
+    } catch (caught) {
+      setError(extractErrorMessage(caught, "No se pudo actualizar el plan"));
+    }
+  }, [base, id]);
+
   useEffect(() => {
     if (!getStoredToken()) {
       router.replace("/");
@@ -667,6 +690,22 @@ export default function PlanGridPage() {
     }
     void load();
   }, [load, router]);
+
+  useEffect(() => {
+    if (!getStoredToken() || getStoredRole() === "worker") return;
+
+    const refreshVisiblePlan = () => {
+      if (document.visibilityState === "visible") void refreshPlan();
+    };
+    const intervalId = window.setInterval(refreshVisiblePlan, 20000);
+    window.addEventListener("focus", refreshVisiblePlan);
+    document.addEventListener("visibilitychange", refreshVisiblePlan);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshVisiblePlan);
+      document.removeEventListener("visibilitychange", refreshVisiblePlan);
+    };
+  }, [refreshPlan]);
 
   useEffect(() => {
     const stopSelecting = () => setSelecting(false);
@@ -833,6 +872,7 @@ export default function PlanGridPage() {
   ) => {
     const cell = findCell(row, columnId);
     const status = cell?.status ?? "unassigned";
+    const isFloatingTask = Boolean(cell?.taskId && !cell.taskAssigneeId);
     const taskDue = cell?.taskStatus
       ? taskDueSemaforo(
           {
@@ -843,7 +883,9 @@ export default function PlanGridPage() {
           toDateKey(new Date()),
         )
       : null;
-    const statusLabel = cell?.taskStatus
+    const statusLabel = isFloatingTask
+      ? "Tarea flotante"
+      : cell?.taskStatus
       ? taskStatusLabels[cell.taskStatus] ?? cell.taskStatus
       : STATUS_LABELS[status];
     const hasInfo = Boolean(cell?.note || cell?.suggestedAssignee || cell?.startDate || cell?.endDate);
@@ -914,6 +956,7 @@ export default function PlanGridPage() {
           <span className={`h-2 w-2 rounded-full ${taskDue?.dotClass ?? STATUS_STYLES[status].dot}`} />
         )}
         {dates.length > 0 && <span className="font-mono">{dates.join("–")}</span>}
+        {isFloatingTask && <span className="max-w-full truncate font-semibold">Flotante</span>}
         {cell?.suggestedAssignee && <span className="max-w-full truncate">{cell.suggestedAssignee}</span>}
         {hasInfo && !dates.length && !cell?.suggestedAssignee && <span>•</span>}
       </button>

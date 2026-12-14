@@ -183,7 +183,64 @@ Returns workload by employee.
 ### GET /dashboard/trends
 Returns weekly velocity and delays trend.
 
-## 9) Standard Error Format
+## 9) Academic resource reservations
+
+Roles: manager, lead, worker, administrative. The `administrative` role has access
+only to this module and has the same management permissions as `manager` here.
+Reservations are confirmed immediately when capacity is available; overlapping
+requests cannot exceed the resource inventory.
+
+### GET /academic/resources
+Returns active resources with their site (`location`) and unit counts. Valid sites
+are `López Cotilla`, `Américas`, and `Medicina`.
+
+### GET /academic/resources/manage
+Roles: manager, administrative. Returns active and inactive resources.
+
+### POST /academic/resources
+Roles: manager, administrative.
+```json
+{ "name": "Cubículo 1", "location": "López Cotilla", "quantity": 1 }
+```
+
+### PATCH /academic/resources/:id
+Roles: manager, administrative. Accepts `name`, `location`, `quantity`, and/or `isActive`.
+Inventory cannot be reduced below concurrent future bookings, and resources with
+future bookings cannot be hidden.
+
+### DELETE /academic/resources/:id
+Roles: manager, administrative. Deletes a resource only when it has no reservation
+history; resources with reservations can be hidden instead.
+
+### GET /academic/reservations
+Query params: `from`, `to` (ISO date-time; maximum range 62 days). Shows occupied
+times. Teachers see other reservations as occupied without the booking details.
+
+### POST /academic/reservations
+Roles: manager, lead, worker, administrative.
+```json
+{
+  "resourceId": "uuid",
+  "startAt": "2026-12-15T16:00:00.000Z",
+  "endAt": "2026-12-15T17:00:00.000Z",
+  "className": "Matemáticas",
+  "notes": "Entregar en el salón 4",
+  "repeatWeeks": 4
+}
+```
+
+`repeatWeeks` (optional, 1-20) repeats the same time weekly; every date is saved or
+none is. Resources with a `location` can only be booked 8:00-20:00 (America/Mexico_City)
+in half-hour blocks.
+
+The request returns `409 Conflict` if all units are already reserved for that time.
+
+### DELETE /academic/reservations/:id
+Roles: manager, lead, worker, administrative. Teachers can cancel only their own
+reservation, and only before it starts; managers and administrative users can cancel
+any reservation that has not started.
+
+## 10) Standard Error Format
 
 ```json
 {

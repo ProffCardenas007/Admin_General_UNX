@@ -10,6 +10,7 @@ const roleLabels: Record<string, string> = {
   manager: "Gerencia",
   lead: "Líder",
   worker: "Colaborador",
+  administrative: "Administrativo",
 };
 
 /* ── Iconos SVG inline — sin dependencias ── */
@@ -35,17 +36,17 @@ const IconProjects = () => (
   </svg>
 );
 
-const IconCalendar = () => (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-    <rect x="1.5" y="3" width="13" height="11.5" rx="2" />
-    <path d="M5 1.5V4M11 1.5V4M1.5 7h13" strokeLinecap="round" />
-  </svg>
-);
-
 const IconClassSchedule = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
     <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
     <path d="M1.5 6h13M5.8 2.5v11M9.2 2.5v11M12.6 2.5v11" strokeLinecap="round" />
+  </svg>
+);
+
+const IconAcademic = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+    <path d="M1.5 5.5 8 2l6.5 3.5L8 9 1.5 5.5Z" strokeLinejoin="round" />
+    <path d="M4.5 7.2v3.2c2 1.6 5 1.6 7 0V7.2M14.5 5.5v4" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -140,6 +141,7 @@ type NavItem = {
   href: string;
   icon: React.ReactNode;
   workerHidden?: boolean;
+  managerOnly?: boolean;
 };
 
 const MAIN_NAV: NavItem[] = [
@@ -147,16 +149,19 @@ const MAIN_NAV: NavItem[] = [
   { label: "Tareas",          href: "/tasks",           icon: <IconTasks /> },
   { label: "Proyectos",       href: "/projects",        icon: <IconProjects />,   workerHidden: true },
   { label: "Planeación",      href: "/planning",        icon: <IconGrid />,       workerHidden: true },
-  { label: "Calendario",      href: "/calendar",        icon: <IconCalendar /> },
-  { label: "Clases", href: "/class-schedule", icon: <IconClassSchedule /> },
   { label: "Notificaciones",  href: "/notifications",   icon: <IconBell /> },
+];
+
+const ACADEMIC_NAV: NavItem[] = [
+  { label: "Clases", href: "/class-schedule", icon: <IconClassSchedule /> },
+  { label: "Préstamo de material", href: "/academic/reservations", icon: <IconMaterial /> },
+  { label: "Programación de clases", href: "/class-availability", icon: <IconClassAvailability />, managerOnly: true },
 ];
 
 const MANAGER_NAV: NavItem[] = [
   { label: "Usuarios",  href: "/users",   icon: <IconUsers /> },
   { label: "Planeación de material", href: "/material-planning", icon: <IconMaterial /> },
   { label: "Reporte por Usuario", href: "/user-reports", icon: <IconQuincena /> },
-  { label: "Programación de clases", href: "/class-availability", icon: <IconClassAvailability /> },
   { label: "Desviación de horas", href: "/hours-deviation", icon: <IconHistory /> },
   { label: "Reporte", href: "/quincenas", icon: <IconQuincena /> },
   { label: "Historial", href: "/history", icon: <IconHistory /> },
@@ -170,10 +175,17 @@ export default function AppNav() {
   const [ready, setReady] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [academicOpen, setAcademicOpen] = useState(
+    () => pathname.startsWith("/class-") || pathname.startsWith("/academic/"),
+  );
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    if (!getStoredToken() || pathname === "/") {
+    if (
+      !getStoredToken() ||
+      pathname === "/" ||
+      getStoredRole() === "administrative"
+    ) {
       return;
     }
 
@@ -203,11 +215,18 @@ export default function AppNav() {
   useEffect(() => {
     const token = getStoredToken();
     if (token) {
-      setRole(getStoredRole());
+      const storedRole = getStoredRole();
+      setRole(storedRole);
       setEmail(getStoredEmail());
+      if (
+        storedRole === "administrative" &&
+        pathname !== "/academic/reservations"
+      ) {
+        router.replace("/academic/reservations");
+      }
     }
     setReady(true);
-  }, [pathname]);
+  }, [pathname, router]);
 
   /* Sin token o en login → sin sidebar */
   if (!ready || pathname === "/" || !getStoredToken()) {
@@ -216,6 +235,7 @@ export default function AppNav() {
 
   const isWorker = role === "worker";
   const isManager = role === "manager";
+  const isAdministrative = role === "administrative";
 
   const onLogout = () => {
     clearSession();
@@ -225,7 +245,17 @@ export default function AppNav() {
   const isActive = (href: string) =>
     pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
 
-  const visibleMain = MAIN_NAV.filter((item) => !(isWorker && item.workerHidden));
+  const visibleMain = isAdministrative
+    ? []
+    : MAIN_NAV.filter((item) => !(isWorker && item.workerHidden));
+  const visibleAcademic = isAdministrative
+    ? ACADEMIC_NAV.filter((item) => item.href === "/academic/reservations")
+    : ACADEMIC_NAV.filter((item) => !(item.managerOnly && !isManager));
+  const isAcademicActive = visibleAcademic.some((item) => isActive(item.href));
+  const isAcademicOpen =
+    academicOpen ||
+    pathname.startsWith("/class-") ||
+    pathname.startsWith("/academic/");
 
   const toggleNavigation = () => {
     if (window.matchMedia("(max-width: 767px)").matches) {
@@ -285,10 +315,50 @@ export default function AppNav() {
           </Link>
         ))}
 
+        <div className="app-sidebar-group">
+          <button
+            type="button"
+            onClick={() => {
+              if (collapsed) {
+                setCollapsed(false);
+                setAcademicOpen(true);
+                return;
+              }
+              setAcademicOpen((open) => !open);
+            }}
+            className={`app-sidebar-item${isAcademicActive ? " app-sidebar-item--active" : ""}`}
+            aria-expanded={isAcademicOpen}
+            aria-controls="app-academic-navigation"
+            title={collapsed ? "Académico" : undefined}
+          >
+            <span className="app-sidebar-icon"><IconAcademic /></span>
+            <span className="app-sidebar-label">Académico</span>
+            <span className={`app-sidebar-caret${isAcademicOpen ? " app-sidebar-caret--open" : ""}`}>
+              <IconChevronRight />
+            </span>
+          </button>
+          {isAcademicOpen ? (
+            <div id="app-academic-navigation" className="app-sidebar-subnav">
+              {visibleAcademic.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`app-sidebar-item app-sidebar-item--nested${isActive(item.href) ? " app-sidebar-item--active" : ""}`}
+                  title={collapsed ? item.label : undefined}
+                >
+                  <span className="app-sidebar-icon">{item.icon}</span>
+                  <span className="app-sidebar-label">{item.label}</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
         <div className="app-sidebar-divider" />
 
         {/* Cargar datos — oculto para colaboradores */}
-        {!isWorker && (
+        {!isWorker && !isAdministrative && (
           <Link
             href="/capture"
             onClick={() => setMobileOpen(false)}
