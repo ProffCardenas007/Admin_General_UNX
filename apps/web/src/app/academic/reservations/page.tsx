@@ -34,8 +34,21 @@ type Reservation = {
   reservedBy?: string;
 };
 
+type PrintRequest = {
+  id: string;
+  quantity: number;
+  neededBy: string | null;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  requestedBy: string;
+  createdAt: string;
+};
+
 const WEEK_DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const ACADEMIC_SITES = ["López Cotilla", "Américas", "Medicina"] as const;
+const MAX_PRINT_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const PRINT_FILE_ACCEPT = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg";
 const monthFormatter = new Intl.DateTimeFormat("es-MX", {
   month: "long",
   year: "numeric",
@@ -47,6 +60,12 @@ const dateFormatter = new Intl.DateTimeFormat("es-MX", {
   year: "numeric",
 });
 const timeFormatter = new Intl.DateTimeFormat("es-MX", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const dateTimeFormatter = new Intl.DateTimeFormat("es-MX", {
+  day: "numeric",
+  month: "short",
   hour: "2-digit",
   minute: "2-digit",
 });
@@ -104,6 +123,13 @@ function reservationOverlaps(
   return new Date(reservation.startAt) < endAt && new Date(reservation.endAt) > startAt;
 }
 
+function formatFileSize(bytes: number) {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function AcademicReservationsPage() {
   const router = useRouter();
   const role = useSyncExternalStore(
@@ -119,18 +145,21 @@ export default function AcademicReservationsPage() {
   const gridDays = useMemo(() => buildMonthGrid(month), [month]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [printRequests, setPrintRequests] = useState<PrintRequest[]>([]);
   const [loadedMonth, setLoadedMonth] = useState("");
   const [selectedResourceId, setSelectedResourceId] = useState("");
   const [selectedSite, setSelectedSite] = useState<string>(ACADEMIC_SITES[0]);
-  const [repeatWeeks, setRepeatWeeks] = useState("1");
   const [resourceLocation, setResourceLocation] = useState<string>(ACADEMIC_SITES[0]);
   const [selectedDate, setSelectedDate] = useState(() => toDateKey(new Date()));
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [scheduleVisible, setScheduleVisible] = useState(false);
   const [reservationModalOpen, setReservationModalOpen] = useState(false);
-  const [className, setClassName] = useState("");
+  const [printModalOpen, setPrintModalOpen] = useState(false);
   const [notes, setNotes] = useState("");
+  const [printFile, setPrintFile] = useState<File | null>(null);
+  const [printQuantity, setPrintQuantity] = useState("1");
+  const [printNeededBy, setPrintNeededBy] = useState("");
   const [resourceName, setResourceName] = useState("");
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [siteDrafts, setSiteDrafts] = useState<Record<string, string>>({});
@@ -139,6 +168,8 @@ export default function AcademicReservationsPage() {
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [savingReservation, setSavingReservation] = useState(false);
+  const [submittingPrintRequest, setSubmittingPrintRequest] = useState(false);
+  const [processingPrintRequestId, setProcessingPrintRequestId] = useState("");
 
   const loadData = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!getStoredToken()) {
@@ -154,12 +185,18 @@ export default function AcademicReservationsPage() {
       : `${API_URL}/academic/resources`;
 
     try {
-      const [resourceResponse, reservationResponse] = await Promise.all([
+      const printRequestsPromise = canManage
+        ? axios.get<PrintRequest[]>(`${API_URL}/academic/print-requests/manage`, {
+            headers: authHeaders(),
+          })
+        : Promise.resolve({ data: [] as PrintRequest[] });
+      const [resourceResponse, reservationResponse, printRequestResponse] = await Promise.all([
         axios.get<Resource[]>(resourceUrl, { headers: authHeaders() }),
         axios.get<Reservation[]>(`${API_URL}/academic/reservations`, {
           headers: authHeaders(),
           params: { from: from.toISOString(), to: to.toISOString() },
         }),
+        printRequestsPromise,
       ]);
       if (!isCurrent()) {
         return;
@@ -167,6 +204,7 @@ export default function AcademicReservationsPage() {
       const nextResources = resourceResponse.data;
       setResources(nextResources);
       setReservations(reservationResponse.data);
+      setPrintRequests(printRequestResponse.data);
       setLoadedMonth(monthKey);
       setLoadingError("");
     } catch (error) {
@@ -300,28 +338,21 @@ export default function AcademicReservationsPage() {
 
     setSavingReservation(true);
     try {
-      const response = await axios.post<{ count: number }>(
+      await axios.post(
         `${API_URL}/academic/reservations`,
         {
           resourceId: selectedResource.id,
           startAt: startAt.toISOString(),
           endAt: endAt.toISOString(),
-          className: className.trim(),
           notes: notes.trim() || undefined,
-          repeatWeeks: Number(repeatWeeks),
         },
         { headers: authHeaders() },
       );
-      setNotice(
-        response.data.count > 1
-          ? `Quedó apartado para tu clase durante ${response.data.count} semanas.`
-          : "Quedó apartado para tu clase.",
-      );
-      setRepeatWeeks("1");
-      setClassName("");
+      setNotice("La reserva quedó confirmada.");
       setNotes("");
       setStartTime("");
       setEndTime("");
+      setScheduleVisible(false);
       setReservationModalOpen(false);
       await loadData();
     } catch (error) {
@@ -346,6 +377,104 @@ export default function AcademicReservationsPage() {
       await loadData();
     } catch (error) {
       setActionError(getErrorMessage(error, "No se pudo cancelar la reserva."));
+    }
+  };
+
+  const submitPrintRequest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setActionError("");
+    setNotice("");
+
+    if (!printFile) {
+      setActionError("Selecciona el archivo que necesitas imprimir.");
+      return;
+    }
+    if (printFile.size > MAX_PRINT_FILE_SIZE_BYTES) {
+      setActionError("El archivo no puede superar 10 MB.");
+      return;
+    }
+
+    const quantity = Number(printQuantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500) {
+      setActionError("La cantidad debe estar entre 1 y 500.");
+      return;
+    }
+    if (!printNeededBy || printNeededBy < toDateKey(new Date())) {
+      setActionError("Selecciona una fecha de entrega válida.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", printFile);
+    formData.append("quantity", String(quantity));
+    formData.append("neededBy", printNeededBy);
+
+    setSubmittingPrintRequest(true);
+    try {
+      await axios.post(`${API_URL}/academic/print-requests`, formData, {
+        headers: authHeaders(),
+      });
+      setPrintModalOpen(false);
+      setPrintFile(null);
+      setPrintQuantity("1");
+      setPrintNeededBy("");
+      setNotice("La solicitud de impresión quedó enviada.");
+      if (canManage) {
+        await loadData();
+      }
+    } catch (error) {
+      setActionError(getErrorMessage(error, "No se pudo enviar la solicitud de impresión."));
+    } finally {
+      setSubmittingPrintRequest(false);
+    }
+  };
+
+  const downloadPrintRequest = async (request: PrintRequest) => {
+    setActionError("");
+    setProcessingPrintRequestId(request.id);
+    try {
+      const response = await axios.get<ArrayBuffer>(
+        `${API_URL}/academic/print-requests/${request.id}/file`,
+        {
+          headers: authHeaders(),
+          responseType: "arraybuffer",
+        },
+      );
+      const url = window.URL.createObjectURL(
+        new Blob([response.data], { type: request.mimeType }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = request.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      setActionError(getErrorMessage(error, "No se pudo descargar el archivo."));
+    } finally {
+      setProcessingPrintRequestId("");
+    }
+  };
+
+  const completePrintRequest = async (request: PrintRequest) => {
+    if (!window.confirm(`¿Confirmar que "${request.fileName}" ya se imprimió? El archivo se eliminará.`)) {
+      return;
+    }
+
+    setActionError("");
+    setNotice("");
+    setProcessingPrintRequestId(request.id);
+    try {
+      await axios.delete(`${API_URL}/academic/print-requests/${request.id}`, {
+        headers: authHeaders(),
+      });
+      setPrintRequests((current) => current.filter((item) => item.id !== request.id));
+      setNotice("La solicitud se marcó como impresa y el archivo fue eliminado.");
+    } catch (error) {
+      setActionError(getErrorMessage(error, "No se pudo completar la solicitud."));
+    } finally {
+      setProcessingPrintRequestId("");
     }
   };
 
@@ -550,14 +679,28 @@ export default function AcademicReservationsPage() {
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
       <section className="glass-panel fade-up p-6 md:p-8">
-        <p className="font-mono text-xs uppercase tracking-widest text-[var(--ink-muted)]">
-          Académico
-        </p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Préstamo de material</h1>
-        <p className="mt-2 max-w-3xl text-sm text-[var(--ink-muted)]">
-          Aparta cubículos por sede, pantallas por piso, cabinas o licencias de Kahoot. Las reservas se
-          confirman al momento si hay lugar.
-        </p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-widest text-[var(--ink-muted)]">
+              Académico
+            </p>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight">Préstamo de material</h1>
+            <p className="mt-2 max-w-3xl text-sm text-[var(--ink-muted)]">
+              Aparta cubículos por sede, pantallas por piso, cabinas o licencias de Kahoot. Las reservas se
+              confirman al momento si hay lugar.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary shrink-0"
+            onClick={() => {
+              setActionError("");
+              setPrintModalOpen(true);
+            }}
+          >
+            Mandar a imprimir
+          </button>
+        </div>
 
         {loadingError ? (
           <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[var(--danger)]">
@@ -692,15 +835,140 @@ export default function AcademicReservationsPage() {
         <p className="mt-3 text-xs text-[var(--ink-muted)]">
           Selecciona un día para consultar los horarios del material.
         </p>
+      </section>
 
-        {scheduleVisible && selectedResource ? (
-          <div className="mt-6 border-t border-[var(--line)] pt-5">
-            <h3 className="text-lg font-semibold capitalize">
-              Horarios del {dateFormatter.format(parseDateKey(selectedDate))}
-            </h3>
-            <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              Selecciona el primer horario y después el último para marcar el rango.
-            </p>
+      {printModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="print-request-title"
+            className="glass-panel max-h-[90vh] w-full max-w-xl overflow-y-auto p-5 shadow-2xl md:p-6"
+          >
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Solicitud de impresión
+              </p>
+              <h2 id="print-request-title" className="mt-1 text-xl font-semibold">
+                Mandar archivo a imprimir
+              </h2>
+              <p className="mt-2 text-sm text-[var(--ink-muted)]">
+                El archivo estará disponible para Administración hasta que se marque como impreso.
+              </p>
+            </div>
+
+            {actionError ? (
+              <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[var(--danger)]">
+                {actionError}
+              </p>
+            ) : null}
+
+            <form className="mt-5 grid gap-4" onSubmit={(event) => void submitPrintRequest(event)}>
+              <label className="text-sm font-semibold">
+                Archivo
+                <input
+                  type="file"
+                  accept={PRINT_FILE_ACCEPT}
+                  className="mt-1 block w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-normal"
+                  onChange={(event) => setPrintFile(event.target.files?.[0] ?? null)}
+                  required
+                />
+                <span className="mt-1 block text-xs font-normal text-[var(--ink-muted)]">
+                  PDF, Word, PowerPoint, Excel, PNG o JPG. Máximo 10 MB.
+                </span>
+              </label>
+              <label className="text-sm font-semibold">
+                Cantidad de copias
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  step={1}
+                  className="mt-1 w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-normal"
+                  value={printQuantity}
+                  onChange={(event) => setPrintQuantity(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="text-sm font-semibold">
+                Fecha en que se necesitan
+                <input
+                  type="date"
+                  min={toDateKey(new Date())}
+                  className="mt-1 w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-normal"
+                  value={printNeededBy}
+                  onChange={(event) => setPrintNeededBy(event.target.value)}
+                  required
+                />
+              </label>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-secondary"
+                  onClick={() => {
+                    setPrintModalOpen(false);
+                    setPrintFile(null);
+                    setPrintQuantity("1");
+                    setPrintNeededBy("");
+                    setActionError("");
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="ui-btn ui-btn-primary"
+                  disabled={submittingPrintRequest || !printFile || !printNeededBy}
+                >
+                  {submittingPrintRequest ? "Enviando..." : "Enviar solicitud"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : null}
+
+      {scheduleVisible && selectedResource ? (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="schedule-modal-title"
+            className="glass-panel max-h-[90vh] w-full max-w-5xl overflow-y-auto p-5 shadow-2xl md:p-6"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  Selección de horario
+                </p>
+                <h2 id="schedule-modal-title" className="mt-1 text-xl font-semibold capitalize">
+                  Horarios del {dateFormatter.format(parseDateKey(selectedDate))}
+                </h2>
+                <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                  Selecciona el primer horario y después el último para marcar el rango.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="ui-btn ui-btn-secondary ui-btn-sm"
+                aria-label="Cerrar horarios"
+                onClick={() => {
+                  setScheduleVisible(false);
+                  setStartTime("");
+                  setEndTime("");
+                  setActionError("");
+                }}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            {actionError ? (
+              <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[var(--danger)]">
+                {actionError}
+              </p>
+            ) : null}
+
             <CubicleDayGrid
               date={selectedDate}
               resources={[selectedResource]}
@@ -708,43 +976,41 @@ export default function AcademicReservationsPage() {
               selection={{ resourceId: selectedResource.id, startTime, endTime }}
               onPick={pickTimeSlot}
             />
-          </div>
-        ) : null}
 
-        {scheduleVisible ? (
-        <div className="mt-4">
-          <h3 className="text-sm font-semibold">Apartados del día elegido</h3>
-          {selectedDayBookings.length === 0 ? (
-            <p className="mt-1 text-sm text-[var(--ink-muted)]">No hay apartados.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white">
-              {selectedDayBookings.map((reservation) => (
-                <li key={reservation.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
-                  <span className="font-semibold">
-                    {timeFormatter.format(new Date(reservation.startAt))}–
-                    {timeFormatter.format(new Date(reservation.endAt))}
-                  </span>
-                  <span className="flex-1">
-                    {reservation.resourceName}
-                    {reservation.className ? ` · ${reservation.className}` : ""}
-                    {reservation.reservedBy ? ` · ${reservation.reservedBy}` : ""}
-                  </span>
-                  {(reservation.isMine || canManage) && new Date(reservation.startAt) > new Date() ? (
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-secondary ui-btn-sm"
-                      onClick={() => void cancelReservation(reservation)}
-                    >
-                      Cancelar
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+            <div className="mt-4">
+              <h3 className="text-sm font-semibold">Apartados del día elegido</h3>
+              {selectedDayBookings.length === 0 ? (
+                <p className="mt-1 text-sm text-[var(--ink-muted)]">No hay apartados.</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white">
+                  {selectedDayBookings.map((reservation) => (
+                    <li key={reservation.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
+                      <span className="font-semibold">
+                        {timeFormatter.format(new Date(reservation.startAt))}–
+                        {timeFormatter.format(new Date(reservation.endAt))}
+                      </span>
+                      <span className="flex-1">
+                        {reservation.resourceName}
+                        {reservation.className ? ` · ${reservation.className}` : ""}
+                        {reservation.reservedBy ? ` · ${reservation.reservedBy}` : ""}
+                      </span>
+                      {(reservation.isMine || canManage) && new Date(reservation.startAt) > new Date() ? (
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-secondary ui-btn-sm"
+                          onClick={() => void cancelReservation(reservation)}
+                        >
+                          Cancelar
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
         </div>
-        ) : null}
-      </section>
+      ) : null}
 
       {reservationModalOpen ? (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4">
@@ -769,32 +1035,6 @@ export default function AcademicReservationsPage() {
           </div>
         </div>
         <form className="grid gap-4" onSubmit={(event) => void createReservation(event)}>
-          <label className="text-sm font-semibold">
-            Clase o materia
-            <input
-              className="mt-1 w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-normal"
-              placeholder="Ej. Matemáticas"
-              value={className}
-              onChange={(event) => setClassName(event.target.value)}
-              maxLength={120}
-              required
-            />
-          </label>
-          <label className="text-sm font-semibold">
-            Repetir cada semana
-            <select
-              className="mt-1 w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-normal"
-              value={repeatWeeks}
-              onChange={(event) => setRepeatWeeks(event.target.value)}
-            >
-              <option value="1">No repetir</option>
-              {Array.from({ length: 19 }, (_, index) => index + 2).map((weeks) => (
-                <option key={weeks} value={weeks}>
-                  Durante {weeks} semanas
-                </option>
-              ))}
-            </select>
-          </label>
           <label className="text-sm font-semibold">
             Notas para la entrega (opcional)
             <textarea
@@ -825,8 +1065,7 @@ export default function AcademicReservationsPage() {
                 savingReservation ||
                 !selectedResource ||
                 !hasValidSlot ||
-                availableUnits < 1 ||
-                !className.trim()
+                availableUnits < 1
               }
             >
               {savingReservation ? "Confirmando..." : "Confirmar reserva"}
@@ -843,7 +1082,70 @@ export default function AcademicReservationsPage() {
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
               Administración
             </p>
-            <h2 className="mt-1 text-xl font-semibold">Catálogo e inventario</h2>
+            <h2 className="mt-1 text-xl font-semibold">Administración de material</h2>
+          </div>
+
+          <section className="mt-5 overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--background)]/70 px-4 py-3">
+              <div>
+                <h3 className="font-semibold">Pendientes por imprimir</h3>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Descarga el archivo y márcalo como impreso para eliminarlo.
+                </p>
+              </div>
+              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold">
+                {printRequests.length} pendiente{printRequests.length === 1 ? "" : "s"}
+              </span>
+            </header>
+            {printRequests.length === 0 ? (
+              <p className="px-4 py-5 text-sm text-[var(--ink-muted)]">
+                No hay solicitudes de impresión pendientes.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--line)]">
+                {printRequests.map((request) => (
+                  <article key={request.id} className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold" title={request.fileName}>
+                        {request.fileName}
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                        {request.requestedBy} · {request.quantity} {request.quantity === 1 ? "copia" : "copias"} ·{" "}
+                        {formatFileSize(request.fileSize)} · {dateTimeFormatter.format(new Date(request.createdAt))}
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-amber-700">
+                        Se necesita:{" "}
+                        {request.neededBy
+                          ? dateFormatter.format(parseDateKey(request.neededBy))
+                          : "fecha no registrada"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn-secondary ui-btn-sm"
+                        onClick={() => void downloadPrintRequest(request)}
+                        disabled={processingPrintRequestId === request.id}
+                      >
+                        Descargar
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn-primary ui-btn-sm"
+                        onClick={() => void completePrintRequest(request)}
+                        disabled={processingPrintRequestId === request.id}
+                      >
+                        Impreso ✓
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="mt-6">
+            <h3 className="font-semibold">Catálogo e inventario</h3>
           </div>
           <form className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_auto]" onSubmit={(event) => void addResource(event)}>
             <label className="text-sm font-semibold">

@@ -18,6 +18,7 @@ import { TeamsModule } from './teams/teams.module';
 import { UserEntity } from './database/entities/user.entity';
 import { AcademicResourceEntity } from './database/entities/academic-resource.entity';
 import { AcademicResourceReservationEntity } from './database/entities/academic-resource-reservation.entity';
+import { AcademicPrintRequestEntity } from './database/entities/academic-print-request.entity';
 import { ProjectEntity } from './database/entities/project.entity';
 import { TaskEntity } from './database/entities/task.entity';
 import { TaskUpdateEntity } from './database/entities/task-update.entity';
@@ -98,6 +99,7 @@ import { MaterialPlanningModule }from './material-planning/material-planning.mod
             UserEntity,
             AcademicResourceEntity,
             AcademicResourceReservationEntity,
+            AcademicPrintRequestEntity,
             ProjectEntity,
             TaskEntity,
             TaskUpdateEntity,

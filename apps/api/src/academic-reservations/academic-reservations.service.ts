@@ -15,6 +15,7 @@ import {
 } from 'typeorm';
 import { AcademicResourceEntity } from '../database/entities/academic-resource.entity';
 import { AcademicResourceReservationEntity } from '../database/entities/academic-resource-reservation.entity';
+import { AcademicPrintRequestEntity } from '../database/entities/academic-print-request.entity';
 import type { UserRole } from '../database/entities/user.entity';
 import {
   availableResourceUnits,
@@ -24,6 +25,7 @@ import {
 import { isWithinCubicleHours, weeklyIntervals } from './booking-schedule';
 import {
   CreateAcademicReservationDto,
+  CreateAcademicPrintRequestDto,
   CreateAcademicResourceDto,
   UpdateAcademicResourceDto,
 } from './dto/academic-reservations.dto';
@@ -36,6 +38,18 @@ type RequestUser = {
 const canManageAcademicReservations = (user: RequestUser) =>
   user.role === 'manager' || user.role === 'administrative';
 
+function todayInMexicoCity() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Mexico_City',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
 @Injectable()
 export class AcademicReservationsService {
   constructor(
@@ -43,6 +57,8 @@ export class AcademicReservationsService {
     private readonly resourcesRepository: Repository<AcademicResourceEntity>,
     @InjectRepository(AcademicResourceReservationEntity)
     private readonly reservationsRepository: Repository<AcademicResourceReservationEntity>,
+    @InjectRepository(AcademicPrintRequestEntity)
+    private readonly printRequestsRepository: Repository<AcademicPrintRequestEntity>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -256,10 +272,7 @@ export class AcademicReservationsService {
       throw new BadRequestException('La hora de término debe ser posterior al inicio');
     }
 
-    const className = dto.className.trim();
-    if (!className) {
-      throw new BadRequestException('Indica la clase para la que necesitas el recurso');
-    }
+    const className = dto.className?.trim() ?? '';
 
     return this.dataSource.transaction(async (manager) => {
       const resource = await manager.findOne(AcademicResourceEntity, {
@@ -360,6 +373,91 @@ export class AcademicReservationsService {
     reservation.status = 'cancelled';
     await this.reservationsRepository.save(reservation);
     return { id: reservation.id, status: reservation.status };
+  }
+
+  async createPrintRequest(
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+    dto: CreateAcademicPrintRequestDto,
+    user: RequestUser,
+  ) {
+    const fileName = file.originalname.trim();
+    if (!fileName) {
+      throw new BadRequestException('El archivo debe tener un nombre');
+    }
+    if (fileName.length > 255) {
+      throw new BadRequestException('El nombre del archivo es demasiado largo');
+    }
+    if (dto.neededBy < todayInMexicoCity()) {
+      throw new BadRequestException('La fecha requerida no puede estar en el pasado');
+    }
+
+    const saved = await this.printRequestsRepository.save(
+      this.printRequestsRepository.create({
+        requestedById: user.id,
+        quantity: dto.quantity,
+        neededBy: dto.neededBy,
+        fileName,
+        mimeType: file.mimetype,
+        fileSize: file.size,
+        fileData: file.buffer,
+      }),
+    );
+
+    return {
+      id: saved.id,
+      quantity: saved.quantity,
+      neededBy: saved.neededBy,
+      fileName: saved.fileName,
+      mimeType: saved.mimeType,
+      fileSize: saved.fileSize,
+      createdAt: saved.createdAt,
+    };
+  }
+
+  async listPrintRequests() {
+    const requests = await this.printRequestsRepository.find({
+      relations: { requestedBy: true },
+      order: { neededBy: 'ASC', createdAt: 'ASC' },
+    });
+
+    return requests.map((request) => ({
+      id: request.id,
+      quantity: request.quantity,
+      neededBy: request.neededBy,
+      fileName: request.fileName,
+      mimeType: request.mimeType,
+      fileSize: request.fileSize,
+      requestedBy: request.requestedBy.fullName,
+      createdAt: request.createdAt,
+    }));
+  }
+
+  async getPrintRequestFile(id: string) {
+    const request = await this.printRequestsRepository
+      .createQueryBuilder('request')
+      .addSelect('request.fileData')
+      .where('request.id = :id', { id })
+      .getOne();
+    if (!request) {
+      throw new NotFoundException('No se encontró la solicitud de impresión');
+    }
+    return request;
+  }
+
+  async completePrintRequest(id: string) {
+    const request = await this.printRequestsRepository.findOne({
+      where: { id },
+    });
+    if (!request) {
+      throw new NotFoundException('No se encontró la solicitud de impresión');
+    }
+    await this.printRequestsRepository.remove(request);
+    return { id };
   }
 
   private parseDate(value: string, field: string) {

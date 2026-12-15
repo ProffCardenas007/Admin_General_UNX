@@ -1,8 +1,10 @@
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
+  Matches,
   IsOptional,
   IsString,
   IsUUID,
@@ -67,10 +69,10 @@ export class CreateAcademicReservationDto {
   @IsDateString()
   endAt: string;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(120)
-  className: string;
+  className?: string;
 
   @IsOptional()
   @IsString()
@@ -82,4 +84,16 @@ export class CreateAcademicReservationDto {
   @Min(1)
   @Max(20)
   repeatWeeks?: number;
+}
+
+export class CreateAcademicPrintRequestDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  quantity: number;
+
+  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  neededBy: string;
 }

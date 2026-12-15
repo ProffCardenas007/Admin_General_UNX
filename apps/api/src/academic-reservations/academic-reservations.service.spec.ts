@@ -26,6 +26,7 @@ describe('AcademicReservationsService administrative access', () => {
       {} as never,
       reservationsRepository as never,
       {} as never,
+      {} as never,
     );
     return { service, reservationsRepository };
   };
@@ -85,6 +86,7 @@ describe('AcademicReservationsService administrative access', () => {
     const service = new AcademicReservationsService(
       {} as never,
       {} as never,
+      {} as never,
       dataSource as never,
     );
 
@@ -114,6 +116,7 @@ describe('AcademicReservationsService administrative access', () => {
     const service = new AcademicReservationsService(
       {} as never,
       {} as never,
+      {} as never,
       dataSource as never,
     );
 
@@ -135,6 +138,7 @@ describe('AcademicReservationsService administrative access', () => {
       transaction: jest.fn((callback) => callback(manager)),
     };
     const service = new AcademicReservationsService(
+      {} as never,
       {} as never,
       {} as never,
       dataSource as never,
@@ -159,6 +163,7 @@ describe('AcademicReservationsService administrative access', () => {
     const service = new AcademicReservationsService(
       {} as never,
       {} as never,
+      {} as never,
       dataSource as never,
     );
 
@@ -166,5 +171,99 @@ describe('AcademicReservationsService administrative access', () => {
       'No puedes eliminar un recurso con historial de reservas',
     );
     expect(manager.remove).not.toHaveBeenCalled();
+  });
+
+  it('stores a print request with its temporary file', async () => {
+    const printRequestsRepository = {
+      create: jest.fn((value) => value),
+      save: jest.fn((value) =>
+        Promise.resolve({
+          ...value,
+          id: 'print-1',
+          createdAt: new Date('2026-12-15T18:00:00.000Z'),
+        }),
+      ),
+    };
+    const service = new AcademicReservationsService(
+      {} as never,
+      {} as never,
+      printRequestsRepository as never,
+      {} as never,
+    );
+    const file = {
+      originalname: 'guia.pdf',
+      mimetype: 'application/pdf',
+      size: 4,
+      buffer: Buffer.from('test'),
+    };
+
+    await expect(
+      service.createPrintRequest(
+        file,
+        { quantity: 20, neededBy: '2099-12-20' },
+        { id: 'teacher-1', role: 'worker' },
+      ),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        id: 'print-1',
+        fileName: 'guia.pdf',
+        fileSize: 4,
+        neededBy: '2099-12-20',
+        quantity: 20,
+      }),
+    );
+    expect(printRequestsRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestedById: 'teacher-1',
+        fileData: file.buffer,
+        neededBy: '2099-12-20',
+      }),
+    );
+  });
+
+  it('rejects a print request needed in the past', async () => {
+    const printRequestsRepository = {
+      create: jest.fn(),
+      save: jest.fn(),
+    };
+    const service = new AcademicReservationsService(
+      {} as never,
+      {} as never,
+      printRequestsRepository as never,
+      {} as never,
+    );
+
+    await expect(
+      service.createPrintRequest(
+        {
+          originalname: 'guia.pdf',
+          mimetype: 'application/pdf',
+          size: 4,
+          buffer: Buffer.from('test'),
+        },
+        { quantity: 20, neededBy: '2000-01-01' },
+        { id: 'teacher-1', role: 'worker' },
+      ),
+    ).rejects.toThrow('La fecha requerida no puede estar en el pasado');
+    expect(printRequestsRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('deletes the file when a print request is completed', async () => {
+    const request = { id: 'print-1', fileName: 'guia.pdf' };
+    const printRequestsRepository = {
+      findOne: jest.fn().mockResolvedValue(request),
+      remove: jest.fn().mockResolvedValue(request),
+    };
+    const service = new AcademicReservationsService(
+      {} as never,
+      {} as never,
+      printRequestsRepository as never,
+      {} as never,
+    );
+
+    await expect(service.completePrintRequest('print-1')).resolves.toEqual({
+      id: 'print-1',
+    });
+    expect(printRequestsRepository.remove).toHaveBeenCalledWith(request);
   });
 });

@@ -21,6 +21,7 @@ const WEEK_DAYS = [
 ] as const;
 
 type AvailabilityStatus = "full" | "confirm" | "busy";
+type AvailabilityDisplayStatus = AvailabilityStatus | "unset";
 type AvailabilityMap = Record<string, AvailabilityStatus>;
 type IncidenceRow = {
   id: string;
@@ -36,7 +37,12 @@ type ScheduleUser = {
   isActive: boolean;
 };
 type ClassSection = "availability" | "incidences" | "assigned";
-const STATUS_META: Record<AvailabilityStatus, { label: string; symbol: string; className: string }> = {
+const STATUS_META: Record<AvailabilityDisplayStatus, { label: string; symbol: string; className: string }> = {
+  unset: {
+    label: "Sin disponibilidad guardada",
+    symbol: "",
+    className: "border-slate-400/40 bg-slate-500/25 text-slate-300",
+  },
   full: {
     label: "Disponibilidad completa",
     symbol: "✓",
@@ -276,15 +282,7 @@ export default function ClassSchedulePage() {
   const canDeleteIncidences = currentRole === "manager";
 
   const buildAvailabilitySnapshot = (source: AvailabilityMap) => {
-    const snapshot: AvailabilityMap = {};
-    timeSlots.forEach((slot) => {
-      WEEK_DAYS.forEach((day) => {
-        const cellKey = `${day}-${slot}`;
-        snapshot[cellKey] = source[cellKey] ?? "full";
-      });
-    });
-
-    return snapshot;
+    return normalizeAvailability(source);
   };
 
   /** Las incidencias van por fecha, así que no dependen del calendario ni tocan la cuadrícula. */
@@ -314,9 +312,10 @@ export default function ClassSchedulePage() {
 
   const rotateStatus = (day: string, slot: string) => {
     const cellKey = `${day}-${slot}`;
-    const active = availability[cellKey] ?? "full";
-    const currentIndex = STATUS_FLOW.indexOf(active);
-    const nextStatus = STATUS_FLOW[(currentIndex + 1) % STATUS_FLOW.length];
+    const active = availability[cellKey];
+    const nextStatus = active
+      ? STATUS_FLOW[(STATUS_FLOW.indexOf(active) + 1) % STATUS_FLOW.length]
+      : "full";
     const nextAvailability = {
       ...availability,
       [cellKey]: nextStatus,
@@ -482,7 +481,7 @@ export default function ClassSchedulePage() {
                 <button
                   type="button"
                   onClick={onSaveAvailability}
-                  disabled={loadedCalendar.code !== calendar}
+                  disabled={loadedCalendar.code !== calendar || !hasPendingAvailabilityChanges}
                   className="ui-btn ui-btn-primary h-8 px-3 text-xs"
                 >
                   Guardar cambios
@@ -518,7 +517,7 @@ export default function ClassSchedulePage() {
             ) : null}
             <div className="border-b border-white/10 px-4 py-3 md:px-5">
               <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-soft)]">
-                {STATUS_FLOW.map((status) => (
+                {(["unset", ...STATUS_FLOW] as AvailabilityDisplayStatus[]).map((status) => (
                   <span key={status} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5">
                     <span
                       className={`inline-flex h-5 w-5 items-center justify-center rounded-md border text-[11px] font-semibold ${STATUS_META[status].className}`}
@@ -562,7 +561,7 @@ export default function ClassSchedulePage() {
 
                       {WEEK_DAYS.map((day) => {
                         const cellKey = `${day}-${slot}`;
-                        const status = availability[cellKey] ?? "full";
+                        const status: AvailabilityDisplayStatus = availability[cellKey] ?? "unset";
                         const statusMeta = STATUS_META[status];
 
                         return (

@@ -223,14 +223,11 @@ Roles: manager, lead, worker, administrative.
   "resourceId": "uuid",
   "startAt": "2026-12-15T16:00:00.000Z",
   "endAt": "2026-12-15T17:00:00.000Z",
-  "className": "Matemáticas",
-  "notes": "Entregar en el salón 4",
-  "repeatWeeks": 4
+  "notes": "Entregar en el salón 4"
 }
 ```
 
-`repeatWeeks` (optional, 1-20) repeats the same time weekly; every date is saved or
-none is. Resources with a `location` can only be booked 8:00-20:00 (America/Mexico_City)
+Resources with a `location` can only be booked 8:00-20:00 (America/Mexico_City)
 in half-hour blocks.
 
 The request returns `409 Conflict` if all units are already reserved for that time.
@@ -239,6 +236,23 @@ The request returns `409 Conflict` if all units are already reserved for that ti
 Roles: manager, lead, worker, administrative. Teachers can cancel only their own
 reservation, and only before it starts; managers and administrative users can cancel
 any reservation that has not started.
+
+### POST /academic/print-requests
+Roles: manager, lead, worker, administrative. Multipart request with `file` and
+`quantity` (1-500) and `neededBy` (`YYYY-MM-DD`, today or later). Accepts PDF,
+Word, PowerPoint, Excel, PNG, and JPG files up to 10 MB. The file is stored only
+while the request is pending.
+
+### GET /academic/print-requests/manage
+Roles: manager, administrative. Returns pending print request metadata without the
+file contents, ordered from oldest to newest.
+
+### GET /academic/print-requests/:id/file
+Roles: manager, administrative. Downloads the pending file as an attachment.
+
+### DELETE /academic/print-requests/:id
+Roles: manager, administrative. Marks the request as printed by deleting the request
+and its stored file permanently.
 
 ## 10) Standard Error Format
 

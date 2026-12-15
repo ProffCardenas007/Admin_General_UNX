@@ -556,3 +556,17 @@ CREATE TABLE IF NOT EXISTS semester_activity_weights (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_semester_activity_weight UNIQUE (year, semester, activity_type)
 );
+
+CREATE TABLE IF NOT EXISTS academic_print_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    requested_by_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 500),
+    needed_by DATE NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(120) NOT NULL,
+    file_size INTEGER NOT NULL CHECK (file_size > 0),
+    file_data BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_academic_print_requests_created
+    ON academic_print_requests(created_at ASC);
