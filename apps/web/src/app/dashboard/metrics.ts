@@ -87,6 +87,15 @@ export const getCurrentFortnight = (today: Date = new Date()): Fortnight => {
   };
 };
 
+export const getAdjacentFortnight = (
+  fortnight: Pick<Fortnight, "startKey" | "endKey">,
+  direction: -1 | 1,
+) => {
+  const anchorKey = direction === -1 ? fortnight.startKey : fortnight.endKey;
+  const [year, month, day] = anchorKey.split("-").map(Number);
+  return getCurrentFortnight(new Date(year, month - 1, day + direction));
+};
+
 // ---------------------------------------------------------------- task dates
 // Due dates are calendar days ("2026-10-14"). They are compared as strings
 // against the local day: `new Date("2026-10-14")` is midnight UTC, which in

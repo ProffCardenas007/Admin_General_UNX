@@ -18,12 +18,24 @@ export default function FortnightActivities({
   classHours,
   projectsById,
   fortnight: currentFortnight,
+  isCurrentFortnight,
+  loading,
+  error,
+  onPrevious,
+  onCurrent,
+  onNext,
 }: {
   users: UserOption[];
   tasks: TaskRow[];
   classHours: ClassHoursRow[];
   projectsById: Record<string, ProjectRow>;
   fortnight: Fortnight;
+  isCurrentFortnight: boolean;
+  loading: boolean;
+  error: string;
+  onPrevious: () => void;
+  onCurrent: () => void;
+  onNext: () => void;
 }) {
   const fortnightCardsRef = useRef<HTMLDivElement>(null);
   const [fortnightUserSearch, setFortnightUserSearch] = useState("");
@@ -54,7 +66,7 @@ export default function FortnightActivities({
       <section className="kpi-card fade-up p-5" style={{ animationDelay: "360ms" }}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Actividades de la quincena actual</h2>
+            <h2 className="text-lg font-semibold">Actividades por quincena</h2>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
               {currentFortnight.label} · meta de {currentFortnight.targetHours} h ({currentFortnight.businessDays} días hábiles × {WORK_HOURS_PER_DAY} h, sin comida{currentFortnight.holidays > 0 ? `; ${currentFortnight.holidays} festivo(s) descontado(s)` : ""})
             </p>
@@ -81,6 +93,36 @@ export default function FortnightActivities({
           </div>
         </div>
 
+        <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="Cambiar quincena">
+          <button
+            type="button"
+            onClick={onPrevious}
+            className="ui-btn ui-btn-secondary ui-btn-sm"
+          >
+            ← Anterior
+          </button>
+          <button
+            type="button"
+            onClick={onCurrent}
+            disabled={isCurrentFortnight}
+            className="ui-btn ui-btn-secondary ui-btn-sm disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Quincena actual
+          </button>
+          <button
+            type="button"
+            onClick={onNext}
+            className="ui-btn ui-btn-secondary ui-btn-sm"
+          >
+            Siguiente →
+          </button>
+          {loading ? (
+            <span className="text-sm text-[var(--ink-muted)]" role="status">
+              Cargando periodo...
+            </span>
+          ) : null}
+        </div>
+
         <input
           type="search"
           value={fortnightUserSearch}
@@ -90,7 +132,16 @@ export default function FortnightActivities({
           className="mt-4 w-full max-w-sm rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm"
         />
 
-        {currentFortnightCards.length === 0 ? (
+        {error ? (
+          <p className="mt-4 rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-4 py-3 text-sm text-[var(--danger)]">
+            {error}
+          </p>
+        ) : loading ? (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <div className="ui-skeleton h-64 rounded-2xl" />
+            <div className="ui-skeleton hidden h-64 rounded-2xl md:block" />
+          </div>
+        ) : currentFortnightCards.length === 0 ? (
           <p className="mt-4 text-sm text-[var(--ink-muted)]">
             No hay usuarios activos para mostrar.
           </p>

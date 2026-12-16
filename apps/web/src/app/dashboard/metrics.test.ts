@@ -10,6 +10,7 @@ import {
   filterCardsByName,
   filterOpenTasks,
   filterPortfolioRows,
+  getAdjacentFortnight,
   getCurrentFortnight,
   getHolidayKeys,
   getRiskLevel,
@@ -281,6 +282,17 @@ describe("fortnight", () => {
 
   it("handles short months", () => {
     assert.equal(getCurrentFortnight(new Date(2026, 1, 20)).endKey, "2026-02-28");
+  });
+
+  it("moves between fortnights across month and year boundaries", () => {
+    const december = getCurrentFortnight(new Date(2026, 11, 20));
+    const january = getAdjacentFortnight(december, 1);
+    assert.equal(january.startKey, "2027-01-01");
+    assert.equal(january.endKey, "2027-01-15");
+
+    const previous = getAdjacentFortnight(january, -1);
+    assert.equal(previous.startKey, "2026-12-16");
+    assert.equal(previous.endKey, "2026-12-31");
   });
 });
 

@@ -19,6 +19,7 @@ import type {
 /** Loads everything the dashboard shows for the signed-in user. */
 export function useDashboardData(fortnight: Fortnight) {
   const router = useRouter();
+  const { startKey: fortnightStartKey, endKey: fortnightEndKey } = fortnight;
   const [role, setRole] = useState("");
   const [currentUserId, setCurrentUserId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -28,6 +29,8 @@ export function useDashboardData(fortnight: Fortnight) {
   const [classHours, setClassHours] = useState<ClassHoursRow[]>([]);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [fortnightTasks, setFortnightTasks] = useState<TaskRow[]>([]);
+  const [fortnightLoading, setFortnightLoading] = useState(false);
+  const [fortnightError, setFortnightError] = useState("");
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [teams, setTeams] = useState<TeamOption[]>([]);
@@ -43,27 +46,18 @@ export function useDashboardData(fortnight: Fortnight) {
       return;
     }
 
-    setRole(savedRole);
-    setCurrentUserId(savedUserId);
-
     const loadDashboard = async () => {
       try {
         const headers = authHeaders();
-        const [summaryResponse, workloadResponse, projectsResponse, teamsResponse, classHoursResponse] = await Promise.all([
+        const [summaryResponse, workloadResponse, projectsResponse, teamsResponse] = await Promise.all([
           axios.get(`${API_URL}/dashboard/summary`, { headers }),
           axios.get(`${API_URL}/dashboard/workload`, { headers }),
           axios.get(`${API_URL}/projects`, { headers }),
           axios.get(`${API_URL}/teams`, { headers }),
-          savedRole === "manager" || savedRole === "lead"
-            ? axios.get(`${API_URL}/class-planning/session-hours`, {
-                headers,
-                params: {
-                  from: fortnight.startKey,
-                  to: fortnight.endKey,
-                },
-              })
-            : Promise.resolve({ data: [] }),
         ]);
+
+        setRole(savedRole);
+        setCurrentUserId(savedUserId);
 
         let loadedTasks: TaskRow[] = [];
         if (savedRole === "lead") {
@@ -100,17 +94,8 @@ export function useDashboardData(fortnight: Fortnight) {
           loadedUsers = [];
         }
 
-        if (savedRole === "manager" || savedRole === "lead") {
-          const loadResponse = await axios.get(`${API_URL}/tasks/fortnight-load`, {
-            headers,
-            params: { from: fortnight.startKey, to: fortnight.endKey },
-          });
-          setFortnightTasks(loadResponse.data as TaskRow[]);
-        }
-
         setSummary(summaryResponse.data as Summary);
         setWorkload(workloadResponse.data as WorkloadRow[]);
-        setClassHours(classHoursResponse.data as ClassHoursRow[]);
         setTasks(loadedTasks);
         setUsers(loadedUsers);
 
@@ -155,7 +140,74 @@ export function useDashboardData(fortnight: Fortnight) {
     };
 
     void loadDashboard();
-  }, [router, fortnight]);
+  }, [router]);
+
+  useEffect(() => {
+    const savedToken = getStoredToken();
+    const savedRole = getStoredRole();
+
+    if (!savedToken || (savedRole !== "manager" && savedRole !== "lead")) {
+      return;
+    }
+
+    let active = true;
+
+    const loadFortnight = async () => {
+      setFortnightLoading(true);
+      setFortnightError("");
+      setClassHours([]);
+      setFortnightTasks([]);
+
+      try {
+        const headers = authHeaders();
+        const [classHoursResponse, tasksResponse] = await Promise.all([
+          axios.get(`${API_URL}/class-planning/session-hours`, {
+            headers,
+            params: { from: fortnightStartKey, to: fortnightEndKey },
+          }),
+          axios.get(`${API_URL}/tasks/fortnight-load`, {
+            headers,
+            params: { from: fortnightStartKey, to: fortnightEndKey },
+          }),
+        ]);
+
+        if (!active) {
+          return;
+        }
+
+        setClassHours(classHoursResponse.data as ClassHoursRow[]);
+        setFortnightTasks(tasksResponse.data as TaskRow[]);
+      } catch (caughtError) {
+        if (!active) {
+          return;
+        }
+
+        if (axios.isAxiosError(caughtError)) {
+          const backendMessage =
+            typeof caughtError.response?.data?.message === "string"
+              ? caughtError.response.data.message
+              : undefined;
+          setFortnightError(
+            backendMessage
+              ? `No se pudo cargar la quincena: ${backendMessage}`
+              : "No se pudieron cargar las actividades de la quincena.",
+          );
+        } else {
+          setFortnightError("No se pudieron cargar las actividades de la quincena.");
+        }
+      } finally {
+        if (active) {
+          setFortnightLoading(false);
+        }
+      }
+    };
+
+    void loadFortnight();
+
+    return () => {
+      active = false;
+    };
+  }, [fortnightEndKey, fortnightStartKey]);
 
   return {
     role,
@@ -170,6 +222,8 @@ export function useDashboardData(fortnight: Fortnight) {
     setTasks,
     fortnightTasks,
     setFortnightTasks,
+    fortnightLoading,
+    fortnightError,
     projects,
     users,
     teams,

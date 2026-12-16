@@ -11,7 +11,7 @@ import TaskCreateModal, {
 import TasksPanel from "./TasksPanel";
 import TeamAlerts from "./TeamAlerts";
 import UserStats from "./UserStats";
-import { getCurrentFortnight } from "./metrics";
+import { getAdjacentFortnight, getCurrentFortnight } from "./metrics";
 import { useDashboardData } from "./useDashboardData";
 
 const hoursFormatter = new Intl.NumberFormat("es-MX", {
@@ -20,6 +20,7 @@ const hoursFormatter = new Intl.NumberFormat("es-MX", {
 
 export default function DashboardPage() {
   const currentFortnight = useMemo(() => getCurrentFortnight(), []);
+  const [selectedFortnight, setSelectedFortnight] = useState(currentFortnight);
   const {
     role,
     currentUserId,
@@ -33,11 +34,13 @@ export default function DashboardPage() {
     setTasks,
     fortnightTasks,
     setFortnightTasks,
+    fortnightLoading,
+    fortnightError,
     projects,
     users,
     teams,
     projectProgressById,
-  } = useDashboardData(currentFortnight);
+  } = useDashboardData(selectedFortnight);
 
   const [info, setInfo] = useState("");
   const [taskModal, setTaskModal] = useState<{ open: boolean; projectId?: string }>({ open: false });
@@ -113,7 +116,17 @@ export default function DashboardPage() {
           tasks={fortnightTasks}
           classHours={classHours}
           projectsById={projectsById}
-          fortnight={currentFortnight}
+          fortnight={selectedFortnight}
+          isCurrentFortnight={selectedFortnight.startKey === currentFortnight.startKey}
+          loading={fortnightLoading}
+          error={fortnightError}
+          onPrevious={() =>
+            setSelectedFortnight((fortnight) => getAdjacentFortnight(fortnight, -1))
+          }
+          onCurrent={() => setSelectedFortnight(currentFortnight)}
+          onNext={() =>
+            setSelectedFortnight((fortnight) => getAdjacentFortnight(fortnight, 1))
+          }
         />
       ) : null}
 
