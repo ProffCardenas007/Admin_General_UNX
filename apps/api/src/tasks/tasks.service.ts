@@ -1454,8 +1454,14 @@ export class TasksService {
       nextTitle,
       nextDueDate,
       nextEstimatedHours,
-      ...taskFields
+      ...rest
     } = dto;
+    // La validación entrega el DTO con todos sus campos, los omitidos en
+    // undefined. Copiarlos tal cual borraría datos de la tarea (p. ej. el
+    // proyecto que necesita la tarea consecuente).
+    const taskFields = Object.fromEntries(
+      Object.entries(rest).filter(([, value]) => value !== undefined),
+    ) as typeof rest;
 
     const before = {
       projectId: task.projectId,

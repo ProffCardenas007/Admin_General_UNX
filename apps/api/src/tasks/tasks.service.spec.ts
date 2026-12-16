@@ -1,3 +1,4 @@
+import { UpdateTaskDto } from './dto/update-task.dto';
 import { TasksService } from './tasks.service';
 import {
   BadRequestException,
@@ -857,6 +858,33 @@ describe('TasksService', () => {
         ...task,
       }));
       tasksRepository.create.mockImplementation((input: any) => ({ ...input }));
+    });
+
+    it('keeps the project when the DTO carries omitted fields as undefined', async () => {
+      tasksRepository.findOne.mockResolvedValue({
+        id: 'task-1',
+        projectId: 'project-1',
+        title: 'Guion',
+        activityType: 'creacion',
+        status: 'done',
+      });
+      const dto = Object.assign(new UpdateTaskDto(), {
+        status: 'done',
+        handoffToUserId: 'worker-2',
+      });
+      Object.assign(dto, { projectId: undefined, title: undefined });
+
+      await service.update('task-1', dto, {
+        id: 'manager-1',
+        role: 'manager',
+      });
+
+      expect(tasksRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          title: 'Continuacion de Guion',
+        }),
+      );
     });
 
     it('runs the whole close-and-handoff inside one transaction', async () => {
