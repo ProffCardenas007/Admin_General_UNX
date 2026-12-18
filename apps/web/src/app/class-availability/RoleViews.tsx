@@ -78,6 +78,13 @@ function teacherColors(classes: RoleClass[]) {
 const FALLBACK_COLOR = OTHER_COLORS[0];
 
 const WEEKDAYS = [0, 1, 2, 3, 4];
+const ROL_ROW_HEIGHT = 24;
+
+/** Tamaño del nombre rotado: baja de 10 a 8 px para que quepa en las semanas que dura el curso. */
+function courseLabelSize(courseName: string, weeks: number) {
+  const available = weeks * ROL_ROW_HEIGHT - 8;
+  return Math.max(8, Math.min(10, available / (courseName.length * 0.6)));
+}
 const SLOT_HEIGHT = 28;
 const GRID_HEIGHT = scheduleGridSlots().length * SLOT_HEIGHT;
 const ROOM_MIN_WIDTH = 124;
@@ -154,7 +161,10 @@ function RolGeneral({ classes, rooms, highlight }: {
               {block.rows.length === 0 ? (
                 <p className="px-3 py-3 text-xs text-[var(--ink-soft)]">Sin clases en este horario.</p>
               ) : (
-                <div className="grid border-l border-t border-white/25" style={{ gridTemplateColumns: template }}>
+                <div
+                  className="grid border-l border-t border-white/25"
+                  style={{ gridTemplateColumns: template, gridAutoRows: `minmax(${ROL_ROW_HEIGHT}px, auto)` }}
+                >
                   <div
                     style={{ gridColumn: 1, gridRow: "1 / span 2" }}
                     className={`flex items-center ${line} bg-slate-800 px-2 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-white`}
@@ -216,17 +226,25 @@ function RolGeneral({ classes, rooms, highlight }: {
                           ) : startsRun ? (
                             <div
                               title={`${courseKey} · ${cells[0].subjectName}`}
-                              style={{
-                                gridColumn: courseColumn,
-                                gridRow: `${gridRow} / span ${runLength}`,
-                                writingMode: "vertical-rl",
-                                transform: "rotate(180deg)",
-                              }}
-                              className={`flex items-center justify-center whitespace-nowrap ${line} border-black/55 px-0.5 py-1 text-center text-[10px] font-semibold leading-tight text-slate-900 ${
+                              style={{ gridColumn: courseColumn, gridRow: `${gridRow} / span ${runLength}` }}
+                              className={`relative ${line} border-black/55 ${
                                 classScheduleColor(cells[0].courseName, cells[0].subjectName).className
                               }`}
                             >
-                              {courseKey}
+                              {/* El nombre va dentro de un contenedor absoluto para no agrandar las filas. */}
+                              <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
+                                <span
+                                  className="overflow-hidden text-ellipsis whitespace-nowrap text-center font-semibold leading-none text-slate-900"
+                                  style={{
+                                    writingMode: "vertical-rl",
+                                    transform: "rotate(180deg)",
+                                    maxHeight: "100%",
+                                    fontSize: courseLabelSize(courseKey, runLength),
+                                  }}
+                                >
+                                  {courseKey}
+                                </span>
+                              </div>
                             </div>
                           ) : null}
                           <div style={{ gridColumn: courseColumn + 1, gridRow }} className={`flex flex-col ${line}`}>
