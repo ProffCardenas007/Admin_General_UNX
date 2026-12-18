@@ -10,6 +10,7 @@ import CalendarSelect from "../class-schedule/CalendarSelect";
 import { currentCalendar } from "../../lib/calendar";
 import TeachingProfile, { EMPTY_TEACHING, type Teaching } from "../class-schedule/TeachingProfile";
 import type { PlanningNotify } from "./types";
+import RoleViews from "./RoleViews";
 import { sortByLabel } from "../../lib/sort";
 import {
   AVAILABILITY_STATUS_FLOW,
@@ -42,12 +43,13 @@ type AvailabilityRegistryEntry = {
   updatedAt: string;
 };
 type AvailabilityRegistry = Record<string, AvailabilityRegistryEntry>;
-type ClassSection = "availability" | "incidences" | "schedule";
+type ClassSection = "availability" | "incidences" | "schedule" | "role";
 
 const SECTIONS: Array<{ id: ClassSection; label: string }> = [
   { id: "availability", label: "Disponibilidad" },
   { id: "incidences", label: "Incidencias" },
   { id: "schedule", label: "Horario" },
+  { id: "role", label: "Rol" },
 ];
 
 const WEEK_DAYS = [
@@ -508,6 +510,7 @@ export default function ClassAvailabilityPage() {
             saved={Object.values(registry).flatMap((entry) => entry.savedCalendars ?? [])}
             onChange={onCalendarChange}
           />
+        {activeSection !== "role" ? (
         <div className="w-full max-w-sm">
           <label htmlFor="availability-user-select" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
             Usuario
@@ -525,6 +528,7 @@ export default function ClassAvailabilityPage() {
             ))}
           </select>
         </div>
+        ) : null}
         {activeSection === "availability" ? (
           <button
             type="button"
@@ -646,6 +650,8 @@ export default function ClassAvailabilityPage() {
           </div>
         ) : null}
       </section>
+
+      {activeSection === "role" ? <RoleViews calendar={calendar} dataVersion={dataVersion} /> : null}
 
       {activeSection === "availability" ? (
       <section className="glass-panel fade-up overflow-hidden p-0" style={{ animationDelay: "120ms" }}>
