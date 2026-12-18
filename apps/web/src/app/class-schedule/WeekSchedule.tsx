@@ -12,6 +12,7 @@ import {
   scheduleGridSlots,
   scheduleWeekStarts,
 } from "./scheduleWeekUtils";
+import { classScheduleColor } from "./classScheduleColors";
 
 const WEEK_DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const;
 const GRID_SLOT_HEIGHT = 28;
@@ -36,20 +37,8 @@ export type AssignedClassRow = {
   notes?: string | null;
 };
 
-const EVENT_STYLES = [
-  "border-black/70 bg-cyan-300/20",
-  "border-black/70 bg-emerald-300/20",
-  "border-black/70 bg-amber-300/20",
-  "border-black/70 bg-rose-300/20",
-];
-
 function formatCalendarDate(value: Date) {
   return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" }).format(value);
-}
-
-function eventStyle(value: string) {
-  const seed = [...value].reduce((total, character) => total + character.charCodeAt(0), 0);
-  return EVENT_STYLES[seed % EVENT_STYLES.length];
 }
 
 function formatGridTime(minutes: number) {
@@ -118,6 +107,16 @@ export default function WeekSchedule({
     (total, day) => total + (classesByDate.get(day.key)?.length ?? 0),
     0,
   );
+  const selectedWeekColorLegend = useMemo(() => {
+    const colors = new Map<string, ReturnType<typeof classScheduleColor>>();
+    selectedWeekDates.forEach((day) => {
+      (classesByDate.get(day.key) ?? []).forEach((assignedClass) => {
+        const color = classScheduleColor(assignedClass.courseName, assignedClass.subjectName);
+        colors.set(color.key, color);
+      });
+    });
+    return [...colors.values()].sort((left, right) => left.label.localeCompare(right.label, "es"));
+  }, [classesByDate, selectedWeekDates]);
 
   return (
     <div className="rounded-lg border border-white/12 bg-white/[0.03] p-3">
@@ -189,6 +188,17 @@ export default function WeekSchedule({
                 </span>
               ) : null}
             </div>
+            {selectedWeekColorLegend.length > 0 ? (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-[10px] text-[var(--ink-muted)]">
+                <span className="font-semibold uppercase tracking-[0.08em]">Colores</span>
+                {selectedWeekColorLegend.map((color) => (
+                  <span key={color.key} className="inline-flex items-center gap-1">
+                    <span className={`h-3 w-5 rounded-sm border ${color.className}`} aria-hidden="true" />
+                    {color.label}
+                  </span>
+                ))}
+              </div>
+            ) : null}
 
             <div className="overflow-x-auto pb-2">
               <div
@@ -267,7 +277,7 @@ export default function WeekSchedule({
                           disabled={!onClassClick}
                           onClick={() => onClassClick?.(assignedClass)}
                           title={`${assignedClass.startTime.slice(0, 5)} - ${assignedClass.endTime.slice(0, 5)} · ${assignedClass.courseName} · ${assignedClass.subjectName} · ${assignedClass.classroom || "Sin aula"}`}
-                          className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] shadow-sm ${eventStyle(`${assignedClass.courseName}-${assignedClass.subjectName}`)} ${
+                          className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] shadow-sm ${classScheduleColor(assignedClass.courseName, assignedClass.subjectName).className} ${
                             onClassClick ? "cursor-pointer hover:z-20 hover:border-[var(--accent)]" : "cursor-default"
                           }`}
                           style={{
