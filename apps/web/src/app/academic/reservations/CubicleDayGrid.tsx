@@ -7,7 +7,7 @@ type GridReservation = {
   endAt: string;
   isMine: boolean;
   className?: string;
-  reservedBy?: string;
+  reservedBy: string;
 };
 
 type Props = {
@@ -15,7 +15,10 @@ type Props = {
   resources: GridResource[];
   reservations: GridReservation[];
   selection: { resourceId: string; startTime: string; endTime: string };
+  canReserve: boolean;
+  releasableReservationIds: string[];
   onPick: (resourceId: string, startTime: string, endTime: string) => void;
+  onRelease: (reservation: GridReservation) => void;
 };
 
 // Bloques de media hora de 8:00 a 20:00; el último valor es la hora de cierre.
@@ -24,7 +27,16 @@ export const HALF_HOURS = Array.from({ length: 25 }, (_, index) => {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${minutes % 60 === 0 ? "00" : "30"}`;
 });
 
-export default function CubicleDayGrid({ date, resources, reservations, selection, onPick }: Props) {
+export default function CubicleDayGrid({
+  date,
+  resources,
+  reservations,
+  selection,
+  canReserve,
+  releasableReservationIds,
+  onPick,
+  onRelease,
+}: Props) {
   const now = new Date();
 
   return (
@@ -62,24 +74,43 @@ export default function CubicleDayGrid({ date, resources, reservations, selectio
                     (selection.endTime
                       ? time >= selection.startTime && time < selection.endTime
                       : time === selection.startTime);
+                  const canRelease = booking
+                    ? releasableReservationIds.includes(booking.id)
+                    : false;
                   return (
                     <td key={resource.id} className="h-8 border-b border-l border-[var(--line)] p-0.5">
                       {booking ? (
-                        <div
-                          className={`truncate rounded px-2 py-1.5 ${
+                        canRelease ? (
+                          <button
+                            type="button"
+                            onClick={() => onRelease(booking)}
+                            aria-label={`Liberar ${resource.name} apartado por ${booking.reservedBy}`}
+                            className={`flex h-full w-full items-center justify-between gap-1 rounded px-2 py-1.5 text-left ${
+                              booking.isMine ? "bg-indigo-100 text-indigo-900" : "bg-amber-100 text-amber-900"
+                            }`}
+                          >
+                            <span className="truncate">{booking.reservedBy}</span>
+                            <span className="shrink-0 text-[9px] font-bold uppercase">Liberar</span>
+                          </button>
+                        ) : (
+                          <div
+                            className={`truncate rounded px-2 py-1.5 ${
                             booking.isMine ? "bg-indigo-100 text-indigo-900" : "bg-amber-100 text-amber-900"
                           }`}
-                        >
-                          {booking.isMine
-                            ? booking.className || "Tu reserva"
-                            : booking.reservedBy || "Ocupado"}
-                        </div>
+                          >
+                            {booking.reservedBy || (booking.isMine ? "Tu reserva" : "Ocupado")}
+                          </div>
+                        )
                       ) : (
                         <button
                           type="button"
-                          disabled={slotStart <= now}
+                          disabled={!canReserve || slotStart <= now}
                           onClick={() => onPick(resource.id, time, end)}
-                          aria-label={`Apartar ${resource.name} a las ${time}`}
+                          aria-label={
+                            canReserve
+                              ? `Apartar ${resource.name} a las ${time}`
+                              : `${resource.name} a las ${time}, solo consulta`
+                          }
                           aria-pressed={selected}
                           className={`h-full w-full rounded ${
                             selected ? "bg-emerald-200" : "hover:bg-emerald-50"

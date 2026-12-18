@@ -11,6 +11,12 @@ import { currentCalendar } from "../../lib/calendar";
 import TeachingProfile, { EMPTY_TEACHING, type Teaching } from "../class-schedule/TeachingProfile";
 import type { PlanningNotify } from "./types";
 import { sortByLabel } from "../../lib/sort";
+import {
+  AVAILABILITY_STATUS_FLOW,
+  type AvailabilityDisplayStatus,
+  type AvailabilityMap,
+  type AvailabilityStatus,
+} from "../../lib/availability";
 
 type UserRow = {
   id: string;
@@ -20,8 +26,6 @@ type UserRow = {
   isActive: boolean;
 };
 
-type AvailabilityStatus = "full" | "confirm" | "busy";
-type AvailabilityMap = Record<string, AvailabilityStatus>;
 type IncidenceRow = {
   id: string;
   date: string;
@@ -55,7 +59,12 @@ const WEEK_DAYS = [
   "Domingo",
 ] as const;
 
-const STATUS_META: Record<AvailabilityStatus, { label: string; symbol: string; className: string }> = {
+const STATUS_META: Record<AvailabilityDisplayStatus, { label: string; symbol: string; className: string }> = {
+  unset: {
+    label: "Sin disponibilidad guardada",
+    symbol: "",
+    className: "border-slate-400/40 bg-slate-500/25 text-slate-300",
+  },
   full: {
     label: "Disponibilidad completa",
     symbol: "✓",
@@ -75,8 +84,6 @@ const STATUS_META: Record<AvailabilityStatus, { label: string; symbol: string; c
       "border-rose-300/60 bg-rose-400/25 text-rose-100 shadow-[inset_0_0_0_1px_rgba(251,113,133,0.35)]",
   },
 };
-
-const STATUS_FLOW: AvailabilityStatus[] = ["full", "confirm", "busy"];
 
 function formatTime(hour24: number, minute: number) {
   const suffix = hour24 >= 12 ? "pm" : "am";
@@ -104,7 +111,7 @@ function normalizeAvailability(raw: unknown) {
   const normalized: AvailabilityMap = {};
 
   entries.forEach(([key, value]) => {
-    if (typeof value === "string" && STATUS_FLOW.includes(value as AvailabilityStatus)) {
+    if (typeof value === "string" && AVAILABILITY_STATUS_FLOW.includes(value as AvailabilityStatus)) {
       normalized[key] = value as AvailabilityStatus;
     }
   });
@@ -355,7 +362,8 @@ export default function ClassAvailabilityPage() {
   };
 
   const summary = useMemo(() => {
-    const totals: Record<AvailabilityStatus, number> = {
+    const totals: Record<AvailabilityDisplayStatus, number> = {
+      unset: 0,
       full: 0,
       confirm: 0,
       busy: 0,
@@ -364,7 +372,7 @@ export default function ClassAvailabilityPage() {
     timeSlots.forEach((slot) => {
       WEEK_DAYS.forEach((day) => {
         const key = `${day}-${slot}`;
-        const status = selectedAvailability[key] ?? "full";
+        const status: AvailabilityDisplayStatus = selectedAvailability[key] ?? "unset";
         totals[status] += 1;
       });
     });
@@ -459,7 +467,7 @@ export default function ClassAvailabilityPage() {
           <>
         {!selectedEntry?.updatedAt ? (
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-            {selectedUser?.fullName ?? "Esta persona"} aún no ha guardado su disponibilidad de {calendar}; la cuadrícula en verde no significa que esté disponible.
+            {selectedUser?.fullName ?? "Esta persona"} aún no ha guardado su disponibilidad de {calendar}; las celdas grises indican horarios sin definir.
           </p>
         ) : null}
         <div className="mt-4">
@@ -469,8 +477,8 @@ export default function ClassAvailabilityPage() {
             disabled={savingTeaching || !selectedUserId}
           />
         </div>
-        <div className="mt-4 grid gap-2 md:grid-cols-3">
-          {STATUS_FLOW.map((status) => (
+        <div className="mt-4 grid gap-2 md:grid-cols-4">
+          {(["unset", ...AVAILABILITY_STATUS_FLOW] as AvailabilityDisplayStatus[]).map((status) => (
             <div key={status} className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
               <p className="text-[11px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
                 {STATUS_META[status].label}
@@ -572,7 +580,7 @@ export default function ClassAvailabilityPage() {
 
                   {WEEK_DAYS.map((day) => {
                     const key = `${day}-${slot}`;
-                    const status = selectedAvailability[key] ?? "full";
+                    const status: AvailabilityDisplayStatus = selectedAvailability[key] ?? "unset";
                     const statusMeta = STATUS_META[status];
 
                     return (

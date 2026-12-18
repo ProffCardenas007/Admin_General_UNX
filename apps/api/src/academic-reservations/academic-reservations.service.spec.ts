@@ -51,6 +51,24 @@ describe('AcademicReservationsService administrative access', () => {
     ]);
   });
 
+  it('shows who made the reservation to every user without exposing private details', async () => {
+    const { service } = setup();
+    const from = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const to = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+    const result = await service.listReservations(
+      from.toISOString(),
+      to.toISOString(),
+      { id: 'teacher-2', role: 'worker' },
+    );
+
+    expect(result).toEqual([
+      expect.objectContaining({ reservedBy: 'Ana Pérez' }),
+    ]);
+    expect(result[0]).not.toHaveProperty('className');
+    expect(result[0]).not.toHaveProperty('notes');
+  });
+
   it('lets an administrative user cancel another user reservation', async () => {
     const { service, reservationsRepository } = setup();
 
@@ -66,6 +84,21 @@ describe('AcademicReservationsService administrative access', () => {
     expect(reservationsRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'cancelled' }),
     );
+  });
+
+  it('does not let an administrative user create a reservation', async () => {
+    const { service } = setup();
+
+    await expect(
+      service.createReservation(
+        {
+          resourceId: 'resource-1',
+          startAt: futureStart.toISOString(),
+          endAt: futureEnd.toISOString(),
+        },
+        { id: 'admin-1', role: 'administrative' },
+      ),
+    ).rejects.toThrow('El personal administrativo no puede apartar material');
   });
 
   it('updates the site assigned to an existing resource', async () => {

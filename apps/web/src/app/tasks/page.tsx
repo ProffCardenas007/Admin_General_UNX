@@ -9,8 +9,9 @@ import { API_URL, authHeaders, getStoredEmail, getStoredRole, getStoredToken, ge
 import { extractErrorMessage } from "../../lib/http";
 import { specialtyLabels, type LeadSpecialty } from "../../lib/specialties";
 import { useSpecialtyOptions } from "../../lib/useSpecialtyOptions";
-import ActiveTasksPanel from "./ActiveTasksPanel";
+import AvailableTasksPanel from "./AvailableTasksPanel";
 import ConsequenceModal from "./ConsequenceModal";
+import CurrentTasksPanel from "./CurrentTasksPanel";
 import EditTaskModal from "./EditTaskModal";
 import ExtensionRequestModal from "./ExtensionRequestModal";
 import FloatingTimerWidget from "./FloatingTimerWidget";
@@ -1583,13 +1584,10 @@ export default function TasksPage() {
           </p>
         ) : null}
 
-        <ActiveTasksPanel
+        <CurrentTasksPanel
           tasks={myActiveTasks}
-          availableTaskGroups={availableTaskGroups}
-          canClaim={role === "lead" || role === "worker"}
           projectLabel={projectLabel}
           savingTaskId={savingTaskId}
-          onClaim={(taskId) => void onClaimTask(taskId)}
           onStart={(taskId) => void onTimerAction(taskId, "doing")}
           onPause={(taskId) => void onTimerAction(taskId, "paused")}
           onFinish={(taskId) => void onTimerAction(taskId, "done")}
@@ -1603,7 +1601,7 @@ export default function TasksPage() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-700 bg-gradient-to-r from-indigo-800 via-indigo-700 to-blue-600 px-5 py-5 text-white">
             <div className="flex items-start gap-4">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/15 text-sm font-black">
-                03
+                02
               </span>
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-100">
@@ -1657,6 +1655,14 @@ export default function TasksPage() {
           ) : null}
         </section>
       ) : null}
+
+      <AvailableTasksPanel
+        groups={availableTaskGroups}
+        canClaim={role === "lead" || role === "worker"}
+        projectLabel={projectLabel}
+        savingTaskId={savingTaskId}
+        onClaim={(taskId) => void onClaimTask(taskId)}
+      />
 
       {role === "manager" ? (
         <PendingApprovalsPanel

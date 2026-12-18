@@ -1,8 +1,21 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import {
+  addDays,
+  dateFromKey,
+  dateKey,
+  layoutScheduleEvents,
+  mondayKey,
+  SCHEDULE_GRID_SLOT_MINUTES,
+  SCHEDULE_GRID_START_MINUTES,
+  scheduleGridSlots,
+  scheduleWeekStarts,
+} from "./scheduleWeekUtils";
 
 const WEEK_DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const;
+const GRID_SLOT_HEIGHT = 28;
+const GRID_SLOTS = scheduleGridSlots();
 
 export type AssignedClassRow = {
   id: string;
@@ -12,43 +25,23 @@ export type AssignedClassRow = {
   courseCode: string;
   courseName: string;
   subjectName: string;
+  teacherUserId: string;
   teacherName: string;
+  coverTeacherUserId?: string | null;
   coverTeacherName?: string;
   effectiveTeacherName?: string;
   isCovered?: boolean;
+  coverageNote?: string | null;
   classroom?: string;
   notes?: string | null;
 };
 
-const DAY_IN_MS = 86_400_000;
 const EVENT_STYLES = [
-  "border-cyan-300/35 bg-cyan-300/10",
-  "border-emerald-300/35 bg-emerald-300/10",
-  "border-amber-300/35 bg-amber-300/10",
-  "border-rose-300/35 bg-rose-300/10",
+  "border-black/70 bg-cyan-300/20",
+  "border-black/70 bg-emerald-300/20",
+  "border-black/70 bg-amber-300/20",
+  "border-black/70 bg-rose-300/20",
 ];
-
-function dateFromKey(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day, 12);
-}
-
-function dateKey(value: Date) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function addDays(value: Date, days: number) {
-  return new Date(value.getTime() + days * DAY_IN_MS);
-}
-
-function mondayKey(value: string) {
-  const date = dateFromKey(value);
-  const dayOffset = (date.getDay() + 6) % 7;
-  return dateKey(addDays(date, -dayOffset));
-}
 
 function formatCalendarDate(value: Date) {
   return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" }).format(value);
@@ -57,6 +50,14 @@ function formatCalendarDate(value: Date) {
 function eventStyle(value: string) {
   const seed = [...value].reduce((total, character) => total + character.charCodeAt(0), 0);
   return EVENT_STYLES[seed % EVENT_STYLES.length];
+}
+
+function formatGridTime(minutes: number) {
+  const hour24 = Math.floor(minutes / 60);
+  const minuteText = String(minutes % 60).padStart(2, "0");
+  const suffix = hour24 >= 12 ? "pm" : "am";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${minuteText} ${suffix}`;
 }
 
 type Props = {
@@ -68,20 +69,31 @@ type Props = {
   showTeacher: boolean;
   /** Controles extra junto al selector de semana. */
   controls?: ReactNode;
+  onClassClick?: (assignedClass: AssignedClassRow) => void;
+  combinedSchedule?: boolean;
 };
 
 /** Horario por semana: lo usan "Clases" (profesor) y "Programación de clases del equipo". */
-export default function WeekSchedule({ title, classes, loading, emptyText, showTeacher, controls }: Props) {
-  const [chosenWeek, setChosenWeek] = useState("");
+export default function WeekSchedule({
+  title,
+  classes,
+  loading,
+  emptyText,
+  showTeacher,
+  controls,
+  onClassClick,
+  combinedSchedule = false,
+}: Props) {
+  const currentWeekStart = mondayKey(dateKey(new Date()));
+  const [chosenWeek, setChosenWeek] = useState(currentWeekStart);
 
   const availableWeekStarts = useMemo(
-    () => [...new Set(classes.map((assignedClass) => mondayKey(assignedClass.classDate)))].sort(),
+    () => scheduleWeekStarts(classes.map((assignedClass) => assignedClass.classDate)),
     [classes],
   );
-  // Si la semana elegida no tiene clases, se muestra la actual o la siguiente que sí.
   const selectedWeekStart = availableWeekStarts.includes(chosenWeek)
     ? chosenWeek
-    : (availableWeekStarts.find((week) => week >= mondayKey(dateKey(new Date()))) ?? availableWeekStarts.at(-1) ?? "");
+    : currentWeekStart;
   const selectedWeekDates = useMemo(() => {
     if (!selectedWeekStart) return [];
     const monday = dateFromKey(selectedWeekStart);
@@ -159,95 +171,148 @@ export default function WeekSchedule({ title, classes, loading, emptyText, showT
       <div className="mt-4">
         {loading ? (
           <p className="text-sm text-[var(--ink-soft)]">Cargando horario...</p>
-        ) : classes.length === 0 ? (
-          <p className="text-sm text-[var(--ink-soft)]">{emptyText}</p>
         ) : (
           <>
-            <div className="hidden overflow-x-auto pb-2 md:block">
-              <div className="grid min-w-[980px] grid-cols-7 gap-px overflow-hidden rounded-lg border border-white/10 bg-white/10">
+            {classes.length === 0 ? (
+              <p className="mb-3 text-sm text-[var(--ink-soft)]">{emptyText}</p>
+            ) : null}
+            <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-[var(--ink-soft)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-5 rounded-sm border border-emerald-300/25 bg-emerald-300/[0.08]" />
+                Espacio sin clase
+              </span>
+              <span>Cada hora está dividida en dos medias horas.</span>
+              <span>Las clases conservan su hora y duración reales.</span>
+              {combinedSchedule ? (
+                <span className="font-medium text-amber-700">
+                  Selecciona una persona para identificar sus huecos individuales.
+                </span>
+              ) : null}
+            </div>
+
+            <div className="overflow-x-auto pb-2">
+              <div
+                className="grid min-w-[980px] gap-px overflow-hidden rounded-lg border border-black/70 bg-black/70"
+                style={{ gridTemplateColumns: "70px repeat(7, minmax(125px, 1fr))" }}
+              >
+                <div className="sticky left-0 top-0 z-30 bg-[var(--card)] px-2 py-2 text-center text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
+                  Hora
+                </div>
                 {selectedWeekDates.map((day) => (
-                  <div key={`${day.key}-heading`} className="bg-[var(--surface-strong)] px-2 py-2 text-center">
+                  <div key={`${day.key}-heading`} className="sticky top-0 z-20 bg-[var(--card)] px-2 py-2 text-center">
                     <p className="text-[10px] font-semibold uppercase text-[var(--ink-muted)]">{day.day}</p>
                     <p className="mt-0.5 text-xs font-semibold text-[var(--foreground)]">{formatCalendarDate(day.date)}</p>
                   </div>
                 ))}
+
+                <div
+                  className="sticky left-0 z-20 bg-[var(--card)]"
+                  style={{ height: `${GRID_SLOTS.length * GRID_SLOT_HEIGHT}px` }}
+                >
+                  {GRID_SLOTS.filter((minutes) => minutes % 60 === 0).map((minutes) => (
+                    <div
+                      key={minutes}
+                      className="absolute left-0 right-0 border-t border-black/70 px-2 pt-1 font-mono text-[10px] font-medium text-[var(--accent)]"
+                      style={{
+                        top: `${((minutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT}px`,
+                        height: `${GRID_SLOT_HEIGHT * 2}px`,
+                      }}
+                    >
+                      {formatGridTime(minutes)}
+                    </div>
+                  ))}
+                </div>
+
                 {selectedWeekDates.map((day) => {
-                  const dayClasses = classesByDate.get(day.key) ?? [];
+                  const positionedClasses = layoutScheduleEvents(classesByDate.get(day.key) ?? []);
                   return (
-                    <div key={day.key} className="min-h-56 space-y-1.5 bg-[var(--surface)] p-1.5">
-                      {dayClasses.length === 0 ? (
-                        <p className="py-6 text-center text-[10px] text-[var(--ink-muted)]">Sin clases</p>
-                      ) : (
-                        dayClasses.map((assignedClass) => (
-                          <article
-                            key={assignedClass.id}
-                            className={`min-h-24 overflow-hidden rounded-md border p-2 text-[10px] ${eventStyle(`${assignedClass.courseName}-${assignedClass.subjectName}`)}`}
+                    <div
+                      key={day.key}
+                      className="relative bg-[var(--card)]"
+                      style={{ height: `${GRID_SLOTS.length * GRID_SLOT_HEIGHT}px` }}
+                    >
+                      {GRID_SLOTS.map((minutes) => {
+                        const slotEnd = minutes + SCHEDULE_GRID_SLOT_MINUTES;
+                        const isFree = !positionedClasses.some(
+                          (event) => event.startMinutes < slotEnd && event.endMinutes > minutes,
+                        );
+                        return (
+                          <div
+                            key={minutes}
+                            aria-label={`${day.day} ${formatGridTime(minutes)}: ${isFree ? "Sin clase" : "Con clase"}`}
+                            className={`absolute left-0 right-0 border-t ${
+                              minutes % 60 === 0
+                                ? "border-black/70"
+                                : "border-dashed border-black/35"
+                            } ${
+                              isFree ? "bg-emerald-300/[0.06]" : "bg-white/[0.01]"
+                            }`}
+                            style={{
+                              top: `${((minutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT}px`,
+                              height: `${GRID_SLOT_HEIGHT}px`,
+                            }}
                           >
-                            <p className="font-mono font-semibold text-[var(--accent)]">
-                              {assignedClass.startTime.slice(0, 5)} - {assignedClass.endTime.slice(0, 5)}
-                            </p>
-                            <p className="mt-1 break-words text-xs font-semibold leading-tight text-[var(--foreground)]">
-                              {assignedClass.courseName}
-                            </p>
-                            <p className="mt-1 break-words leading-tight text-[var(--ink-soft)]">{assignedClass.subjectName}</p>
-                            <p className="mt-1 break-words leading-tight text-[var(--ink-muted)]">
-                              {assignedClass.classroom || "Sin aula"}
-                            </p>
-                            {showTeacher || assignedClass.isCovered ? (
-                              <p className="mt-1 break-words leading-tight text-[var(--ink-muted)]">
-                                {assignedClass.effectiveTeacherName || assignedClass.teacherName}
-                              </p>
+                            {isFree && minutes % 60 === 0 ? (
+                              <span className="px-1.5 text-[9px] text-emerald-700/70">Sin clase</span>
                             ) : null}
-                          </article>
-                        ))
-                      )}
+                          </div>
+                        );
+                      })}
+
+                      {positionedClasses.map(({ item: assignedClass, startMinutes, endMinutes, column, columnCount }) => (
+                        <button
+                          type="button"
+                          key={assignedClass.id}
+                          data-class-id={assignedClass.id}
+                          disabled={!onClassClick}
+                          onClick={() => onClassClick?.(assignedClass)}
+                          title={`${assignedClass.startTime.slice(0, 5)} - ${assignedClass.endTime.slice(0, 5)} · ${assignedClass.courseName} · ${assignedClass.subjectName} · ${assignedClass.classroom || "Sin aula"}`}
+                          className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] shadow-sm ${eventStyle(`${assignedClass.courseName}-${assignedClass.subjectName}`)} ${
+                            onClassClick ? "cursor-pointer hover:z-20 hover:border-[var(--accent)]" : "cursor-default"
+                          }`}
+                          style={{
+                            top: `${((startMinutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT + 1}px`,
+                            height: `${Math.max(
+                              ((endMinutes - startMinutes) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT - 2,
+                              GRID_SLOT_HEIGHT - 2,
+                            )}px`,
+                            left: `${(column / columnCount) * 100}%`,
+                            width: `calc(${100 / columnCount}% - 2px)`,
+                          }}
+                        >
+                          <p className="font-mono text-[9px] font-semibold text-[var(--accent)]">
+                            {assignedClass.startTime.slice(0, 5)}–{assignedClass.endTime.slice(0, 5)}
+                          </p>
+                          <p className="break-words font-semibold leading-tight text-[var(--foreground)]">
+                            {assignedClass.courseName}
+                          </p>
+                          <p className="break-words leading-tight text-[var(--ink-soft)]">{assignedClass.subjectName}</p>
+                          <p className="break-words leading-tight text-[var(--ink-muted)]">
+                            {assignedClass.classroom || "Sin aula"}
+                          </p>
+                          {assignedClass.isCovered ? (
+                            <>
+                              <p className="break-words font-semibold leading-tight text-emerald-700">
+                                Cubre: {assignedClass.coverTeacherName || assignedClass.effectiveTeacherName}
+                              </p>
+                              <p className="break-words leading-tight text-[var(--ink-muted)]">
+                                Titular: {assignedClass.teacherName}
+                              </p>
+                              {assignedClass.coverageNote ? (
+                                <p className="break-words leading-tight text-[var(--ink-muted)]">
+                                  {assignedClass.coverageNote}
+                                </p>
+                              ) : null}
+                            </>
+                          ) : showTeacher ? (
+                            <p className="break-words leading-tight text-[var(--ink-muted)]">{assignedClass.teacherName}</p>
+                          ) : null}
+                        </button>
+                      ))}
                     </div>
                   );
                 })}
               </div>
-            </div>
-
-            <div className="space-y-3 md:hidden">
-              {selectedWeekDates.map((day) => {
-                const dayClasses = classesByDate.get(day.key) ?? [];
-                return (
-                  <section key={day.key} className="border-t border-white/10 pt-2 first:border-t-0 first:pt-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-xs font-semibold text-[var(--foreground)]">{day.day}</h2>
-                      <span className="text-[10px] text-[var(--ink-muted)]">{formatCalendarDate(day.date)}</span>
-                    </div>
-                    {dayClasses.length === 0 ? (
-                      <p className="mt-1 text-xs text-[var(--ink-muted)]">Sin clases</p>
-                    ) : (
-                      <div className="mt-1.5 space-y-1.5">
-                        {dayClasses.map((assignedClass) => (
-                          <article
-                            key={assignedClass.id}
-                            className={`grid grid-cols-[72px_1fr] gap-2 rounded-md border p-2 text-xs ${eventStyle(`${assignedClass.courseName}-${assignedClass.subjectName}`)}`}
-                          >
-                            <p className="font-mono text-[10px] font-semibold text-[var(--accent)]">
-                              {assignedClass.startTime.slice(0, 5)}
-                              <br />
-                              {assignedClass.endTime.slice(0, 5)}
-                            </p>
-                            <div className="min-w-0">
-                              <p className="break-words font-semibold text-[var(--foreground)]">{assignedClass.courseName}</p>
-                              <p className="break-words text-[var(--ink-soft)]">
-                                {assignedClass.subjectName} · {assignedClass.classroom || "Sin aula"}
-                              </p>
-                              {showTeacher || assignedClass.isCovered ? (
-                                <p className="break-words text-[var(--ink-muted)]">
-                                  {assignedClass.effectiveTeacherName || assignedClass.teacherName}
-                                </p>
-                              ) : null}
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
             </div>
           </>
         )}

@@ -106,6 +106,14 @@ const IconMaterial = () => (
   </svg>
 );
 
+const IconPrint = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+    <path d="M4 5V1.5h8V5M4 11H2.5a1 1 0 01-1-1V6.5a1.5 1.5 0 011.5-1.5h10a1.5 1.5 0 011.5 1.5V10a1 1 0 01-1 1H12" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M4 9h8v5.5H4z" strokeLinejoin="round" />
+    <circle cx="12" cy="7" r=".6" fill="currentColor" stroke="none" />
+  </svg>
+);
+
 const IconLogout = () => (
   <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
     <path d="M10.5 5l3 3-3 3M13.5 8H5.5M7.5 2.5H3.5A1.5 1.5 0 002 4v8a1.5 1.5 0 001.5 1.5h4" strokeLinecap="round" strokeLinejoin="round" />
@@ -155,6 +163,7 @@ const MAIN_NAV: NavItem[] = [
 const ACADEMIC_NAV: NavItem[] = [
   { label: "Clases", href: "/class-schedule", icon: <IconClassSchedule /> },
   { label: "Préstamo de material", href: "/academic/reservations", icon: <IconMaterial /> },
+  { label: "Mandar a imprimir", href: "/academic/reservations/print", icon: <IconPrint /> },
   { label: "Programación de clases", href: "/class-availability", icon: <IconClassAvailability />, managerOnly: true },
 ];
 
@@ -220,7 +229,7 @@ export default function AppNav() {
       setEmail(getStoredEmail());
       if (
         storedRole === "administrative" &&
-        pathname !== "/academic/reservations"
+        !pathname.startsWith("/academic/reservations")
       ) {
         router.replace("/academic/reservations");
       }
@@ -249,13 +258,10 @@ export default function AppNav() {
     ? []
     : MAIN_NAV.filter((item) => !(isWorker && item.workerHidden));
   const visibleAcademic = isAdministrative
-    ? ACADEMIC_NAV.filter((item) => item.href === "/academic/reservations")
+    ? ACADEMIC_NAV.filter((item) => item.href.startsWith("/academic/reservations"))
     : ACADEMIC_NAV.filter((item) => !(item.managerOnly && !isManager));
   const isAcademicActive = visibleAcademic.some((item) => isActive(item.href));
-  const isAcademicOpen =
-    academicOpen ||
-    pathname.startsWith("/class-") ||
-    pathname.startsWith("/academic/");
+  const isAcademicOpen = academicOpen;
 
   const toggleNavigation = () => {
     if (window.matchMedia("(max-width: 767px)").matches) {

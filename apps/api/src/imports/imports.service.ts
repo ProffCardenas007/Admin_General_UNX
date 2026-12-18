@@ -49,6 +49,39 @@ type TeacherImportRow = {
   subject: string;
 };
 
+type ImportedSessionBase = Pick<
+  ClassSessionEntity,
+  | 'courseId'
+  | 'subjectId'
+  | 'teacherUserId'
+  | 'classDate'
+  | 'startTime'
+  | 'endTime'
+  | 'classroom'
+  | 'notes'
+>;
+
+export function applyImportedSessionBase(
+  current: ImportedSessionBase,
+  imported: ImportedSessionBase,
+) {
+  current.courseId = imported.courseId;
+  current.subjectId = imported.subjectId;
+  current.teacherUserId = imported.teacherUserId;
+  current.classDate = imported.classDate;
+  current.startTime = imported.startTime;
+  current.endTime = imported.endTime;
+  current.classroom = imported.classroom;
+  current.notes = imported.notes;
+  return current;
+}
+
+export function shouldRemoveStaleImportedSession(
+  session: Pick<ClassSessionEntity, 'coverTeacherUserId' | 'coverageNote'>,
+) {
+  return !session.coverTeacherUserId && !session.coverageNote;
+}
+
 const WEEK_DAYS = [
   'Lunes',
   'Martes',
@@ -395,20 +428,24 @@ export class ImportsService {
           continue;
         }
 
-        current.courseId = course.id;
-        current.subjectId = subject.id;
-        current.teacherUserId = teacher.id;
-        current.classDate = parsed.classDate;
-        current.startTime = parsed.startTime;
-        current.endTime = parsed.endTime;
-        current.classroom = parsed.classroom;
-        current.notes = notes;
+        applyImportedSessionBase(current, {
+          courseId: course.id,
+          subjectId: subject.id,
+          teacherUserId: teacher.id,
+          classDate: parsed.classDate,
+          startTime: parsed.startTime,
+          endTime: parsed.endTime,
+          classroom: parsed.classroom,
+          notes,
+        });
         await sessionsRepository.save(current);
         updatedSessions += 1;
       }
 
       const staleSessions = importedSessions.filter(
-        (session) => !activeSessionKeys.has(session.importKey!),
+        (session) =>
+          !activeSessionKeys.has(session.importKey!) &&
+          shouldRemoveStaleImportedSession(session),
       );
       if (staleSessions.length > 0) {
         await sessionsRepository.remove(staleSessions);

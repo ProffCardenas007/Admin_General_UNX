@@ -84,7 +84,7 @@ export class AcademicReservationsController {
   }
 
   @Post('reservations')
-  @Roles('manager', 'lead', 'worker', 'administrative')
+  @Roles('manager', 'lead', 'worker')
   createReservation(
     @Body() dto: CreateAcademicReservationDto,
     @Req() request: AuthenticatedRequest,

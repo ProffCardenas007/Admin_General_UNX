@@ -249,20 +249,24 @@ export class AcademicReservationsService {
         startAt: reservation.startAt,
         endAt: reservation.endAt,
         isMine,
+        reservedBy: reservation.user.fullName,
         ...(canViewDetails
           ? {
               className: reservation.className,
               notes: reservation.notes,
             }
           : {}),
-        ...(canManage
-          ? { reservedBy: reservation.user.fullName }
-          : {}),
       };
     });
   }
 
   async createReservation(dto: CreateAcademicReservationDto, user: RequestUser) {
+    if (user.role === 'administrative') {
+      throw new ForbiddenException(
+        'El personal administrativo no puede apartar material',
+      );
+    }
+
     const startAt = this.parseDate(dto.startAt, 'startAt');
     const endAt = this.parseDate(dto.endAt, 'endAt');
     if (startAt <= new Date()) {

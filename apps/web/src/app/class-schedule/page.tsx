@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import { API_URL, authHeaders, getStoredRole, getStoredToken } from "../../lib/api";
@@ -9,6 +9,13 @@ import TeachingProfile, { type Teaching } from "./TeachingProfile";
 import CalendarSelect from "./CalendarSelect";
 import { currentCalendar, previousCalendar } from "../../lib/calendar";
 import { sortByLabel } from "../../lib/sort";
+import {
+  AVAILABILITY_STATUS_FLOW,
+  rotateAvailabilityStatus,
+  type AvailabilityDisplayStatus,
+  type AvailabilityMap,
+  type AvailabilityStatus,
+} from "../../lib/availability";
 
 const WEEK_DAYS = [
   "Lunes",
@@ -20,9 +27,6 @@ const WEEK_DAYS = [
   "Domingo",
 ] as const;
 
-type AvailabilityStatus = "full" | "confirm" | "busy";
-type AvailabilityDisplayStatus = AvailabilityStatus | "unset";
-type AvailabilityMap = Record<string, AvailabilityStatus>;
 type IncidenceRow = {
   id: string;
   date: string;
@@ -33,7 +37,7 @@ type IncidenceRow = {
 type ScheduleUser = {
   id: string;
   fullName: string;
-  role: "manager" | "lead" | "worker";
+  role: "manager" | "lead" | "worker" | "administrative";
   isActive: boolean;
 };
 type ClassSection = "availability" | "incidences" | "assigned";
@@ -63,7 +67,6 @@ const STATUS_META: Record<AvailabilityDisplayStatus, { label: string; symbol: st
   },
 };
 
-const STATUS_FLOW: AvailabilityStatus[] = ["full", "confirm", "busy"];
 function normalizeAvailability(raw: unknown) {
   if (!raw || typeof raw !== "object") {
     return {} as AvailabilityMap;
@@ -73,7 +76,7 @@ function normalizeAvailability(raw: unknown) {
   const normalized: AvailabilityMap = {};
 
   entries.forEach(([key, value]) => {
-    if (typeof value === "string" && STATUS_FLOW.includes(value as AvailabilityStatus)) {
+    if (typeof value === "string" && AVAILABILITY_STATUS_FLOW.includes(value as AvailabilityStatus)) {
       normalized[key] = value as AvailabilityStatus;
     }
   });
@@ -145,6 +148,17 @@ function normalizeSavedPayload(raw: unknown) {
   };
 }
 
+function getErrorMessage(error: unknown, fallback: string) {
+  if (!axios.isAxiosError(error)) {
+    return fallback;
+  }
+  const response = error.response?.data as { message?: string | string[] } | undefined;
+  if (Array.isArray(response?.message)) {
+    return response.message.join(". ");
+  }
+  return response?.message ?? fallback;
+}
+
 function formatTime(hour24: number, minute: number) {
   const suffix = hour24 >= 12 ? "pm" : "am";
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
@@ -186,6 +200,12 @@ export default function ClassSchedulePage() {
   const [scheduleUsers, setScheduleUsers] = useState<ScheduleUser[]>([]);
   const [selectedScheduleUserId, setSelectedScheduleUserId] = useState("all");
   const [loadingSchedule, setLoadingSchedule] = useState(false);
+  const [selectedClass, setSelectedClass] = useState<AssignedClassRow | null>(null);
+  const [coverTeacherUserId, setCoverTeacherUserId] = useState("");
+  const [coverageNote, setCoverageNote] = useState("");
+  const [coverageError, setCoverageError] = useState("");
+  const [coverageMessage, setCoverageMessage] = useState("");
+  const [savingCoverage, setSavingCoverage] = useState(false);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -214,7 +234,7 @@ export default function ClassSchedulePage() {
         ]);
 
         const users = (usersResponse.data as ScheduleUser[])
-          .filter((user) => user.isActive)
+          .filter((user) => user.isActive && user.role !== "administrative")
           .sort((left, right) => left.fullName.localeCompare(right.fullName));
         setScheduleUsers(users);
         if (role === "manager") {
@@ -285,6 +305,55 @@ export default function ClassSchedulePage() {
     return normalizeAvailability(source);
   };
 
+  const openCoverageEditor = (assignedClass: AssignedClassRow) => {
+    setSelectedClass(assignedClass);
+    setCoverTeacherUserId(assignedClass.coverTeacherUserId ?? "");
+    setCoverageNote(assignedClass.coverageNote ?? "");
+    setCoverageError("");
+    setCoverageMessage("");
+  };
+
+  const saveCoverage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedClass || currentRole !== "manager") {
+      return;
+    }
+
+    setSavingCoverage(true);
+    setCoverageError("");
+    try {
+      const { data } = await axios.patch<
+        AssignedClassRow & { coverTeacherAvailabilityWarning?: string }
+      >(
+        `${API_URL}/class-planning/sessions/${selectedClass.id}/coverage`,
+        {
+          coverTeacherUserId: coverTeacherUserId || undefined,
+          coverageNote: coverageNote.trim() || undefined,
+        },
+        { headers: authHeaders() },
+      );
+      const endpoint =
+        selectedScheduleUserId === "all"
+          ? `${API_URL}/class-planning/sessions`
+          : `${API_URL}/class-planning/my-sessions?userId=${encodeURIComponent(selectedScheduleUserId)}`;
+      const response = await axios.get<AssignedClassRow[]>(endpoint, {
+        headers: authHeaders(),
+      });
+      setAssignedClasses(response.data);
+      setSelectedClass(null);
+      setCoverageMessage(
+        data.coverTeacherAvailabilityWarning ||
+          (data.isCovered
+            ? `La clase quedó asignada a ${data.coverTeacherName}.`
+            : "La clase volvió a quedar asignada al profesor titular."),
+      );
+    } catch (error) {
+      setCoverageError(getErrorMessage(error, "No se pudo guardar la cobertura de la clase."));
+    } finally {
+      setSavingCoverage(false);
+    }
+  };
+
   /** Las incidencias van por fecha, así que no dependen del calendario ni tocan la cuadrícula. */
   const persistIncidences = async (nextIncidences: IncidenceRow[], message: string) => {
     try {
@@ -312,16 +381,7 @@ export default function ClassSchedulePage() {
 
   const rotateStatus = (day: string, slot: string) => {
     const cellKey = `${day}-${slot}`;
-    const active = availability[cellKey];
-    const nextStatus = active
-      ? STATUS_FLOW[(STATUS_FLOW.indexOf(active) + 1) % STATUS_FLOW.length]
-      : "full";
-    const nextAvailability = {
-      ...availability,
-      [cellKey]: nextStatus,
-    };
-
-    setAvailability(nextAvailability);
+    setAvailability((current) => rotateAvailabilityStatus(current, cellKey));
     setHasPendingAvailabilityChanges(true);
     setSaveMessage("Tienes cambios en disponibilidad sin guardar.");
   };
@@ -517,7 +577,7 @@ export default function ClassSchedulePage() {
             ) : null}
             <div className="border-b border-white/10 px-4 py-3 md:px-5">
               <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-soft)]">
-                {(["unset", ...STATUS_FLOW] as AvailabilityDisplayStatus[]).map((status) => (
+                {(["unset", ...AVAILABILITY_STATUS_FLOW] as AvailabilityDisplayStatus[]).map((status) => (
                   <span key={status} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5">
                     <span
                       className={`inline-flex h-5 w-5 items-center justify-center rounded-md border text-[11px] font-semibold ${STATUS_META[status].className}`}
@@ -684,12 +744,19 @@ export default function ClassSchedulePage() {
 
         {activeSection === "assigned" ? (
           <div className="px-4 py-3 md:px-5">
+            {coverageMessage ? (
+              <p role="status" className="mb-3 rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-700">
+                {coverageMessage}
+              </p>
+            ) : null}
             <WeekSchedule
               title="Mi horario"
               classes={assignedClasses}
               loading={loadingSchedule}
               emptyText="Aún no tienes clases programadas."
               showTeacher={currentRole === "manager"}
+              onClassClick={currentRole === "manager" ? openCoverageEditor : undefined}
+              combinedSchedule={currentRole === "manager" && selectedScheduleUserId === "all"}
               controls={
                 currentRole === "manager" ? (
                   <label className="flex min-w-[230px] flex-col gap-1 text-xs text-[var(--ink-soft)]">
@@ -713,6 +780,85 @@ export default function ClassSchedulePage() {
           </div>
         ) : null}
       </section>
+
+      {selectedClass && currentRole === "manager" ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="coverage-editor-title"
+            className="glass-panel max-h-[90vh] w-full max-w-lg overflow-y-auto p-5 shadow-2xl md:p-6"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Cambio de profesor
+            </p>
+            <h2 id="coverage-editor-title" className="mt-1 text-xl font-semibold">
+              Asignar cobertura de clase
+            </h2>
+            <div className="mt-3 rounded-xl bg-[var(--background)] px-4 py-3 text-sm">
+              <p className="font-semibold">{selectedClass.courseName}</p>
+              <p className="mt-1 text-[var(--ink-muted)]">
+                {selectedClass.subjectName} · {selectedClass.classDate} ·{" "}
+                {selectedClass.startTime.slice(0, 5)}–{selectedClass.endTime.slice(0, 5)}
+              </p>
+              <p className="mt-1 text-[var(--ink-muted)]">
+                Profesor titular: {selectedClass.teacherName}
+              </p>
+            </div>
+
+            {coverageError ? (
+              <p role="alert" className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-xs text-rose-700">
+                {coverageError}
+              </p>
+            ) : null}
+
+            <form className="mt-4 grid gap-4" onSubmit={(event) => void saveCoverage(event)}>
+              <label className="text-sm font-semibold">
+                Persona que cubrirá
+                <select
+                  className="ui-control mt-1 w-full"
+                  value={coverTeacherUserId}
+                  onChange={(event) => setCoverTeacherUserId(event.target.value)}
+                >
+                  <option value="">Profesor titular (sin cambio)</option>
+                  {sortByLabel(
+                    scheduleUsers.filter((user) => user.id !== selectedClass.teacherUserId),
+                    (user) => user.fullName,
+                  ).map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.fullName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm font-semibold">
+                Motivo o incidencia
+                <textarea
+                  className="mt-1 w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-normal"
+                  rows={3}
+                  maxLength={260}
+                  value={coverageNote}
+                  onChange={(event) => setCoverageNote(event.target.value)}
+                  placeholder="Ej. incapacidad, permiso o cambio extraordinario."
+                />
+              </label>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-secondary"
+                  onClick={() => setSelectedClass(null)}
+                  disabled={savingCoverage}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="ui-btn ui-btn-primary" disabled={savingCoverage}>
+                  {savingCoverage ? "Guardando..." : "Guardar cambio"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }

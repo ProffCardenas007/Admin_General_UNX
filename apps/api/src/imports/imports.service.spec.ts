@@ -1,5 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
-import { ImportsService } from './imports.service';
+import {
+  applyImportedSessionBase,
+  ImportsService,
+  shouldRemoveStaleImportedSession,
+} from './imports.service';
 
 describe('ImportsService', () => {
   let service: ImportsService;
@@ -49,5 +53,59 @@ describe('ImportsService', () => {
       where: { importId: 'imp-1' },
       order: { rowNumber: 'ASC' },
     });
+  });
+
+  it('updates imported fields without overwriting a manual coverage incidence', () => {
+    const current = {
+      courseId: 'old-course',
+      subjectId: 'old-subject',
+      teacherUserId: 'titular-1',
+      classDate: '2026-12-18',
+      startTime: '08:00',
+      endTime: '09:00',
+      classroom: 'Aula 1',
+      notes: 'old',
+      coverTeacherUserId: 'cover-1',
+      coverageNote: 'Incapacidad',
+    };
+
+    applyImportedSessionBase(current, {
+      courseId: 'new-course',
+      subjectId: 'new-subject',
+      teacherUserId: 'titular-2',
+      classDate: '2026-12-18',
+      startTime: '08:00',
+      endTime: '09:00',
+      classroom: 'Aula 2',
+      notes: 'new',
+    });
+
+    expect(current).toMatchObject({
+      courseId: 'new-course',
+      teacherUserId: 'titular-2',
+      coverTeacherUserId: 'cover-1',
+      coverageNote: 'Incapacidad',
+    });
+  });
+
+  it('keeps stale imported sessions that contain a manual coverage incidence', () => {
+    expect(
+      shouldRemoveStaleImportedSession({
+        coverTeacherUserId: 'cover-1',
+        coverageNote: 'Incapacidad',
+      }),
+    ).toBe(false);
+    expect(
+      shouldRemoveStaleImportedSession({
+        coverTeacherUserId: null,
+        coverageNote: 'Cambio extraordinario',
+      }),
+    ).toBe(false);
+    expect(
+      shouldRemoveStaleImportedSession({
+        coverTeacherUserId: null,
+        coverageNote: null,
+      }),
+    ).toBe(true);
   });
 });

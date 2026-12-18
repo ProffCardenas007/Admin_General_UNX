@@ -72,7 +72,6 @@ describe('access control', () => {
     'createResource',
     'updateResource',
     'listReservations',
-    'createReservation',
     'cancelReservation',
   ] as const)(
     'AcademicReservationsController.%s allows the administrative role',
@@ -82,6 +81,12 @@ describe('access control', () => {
       );
     },
   );
+
+  it('lets operational roles create material reservations but excludes administrative', () => {
+    expect(
+      rolesOf(AcademicReservationsController, 'createReservation'),
+    ).toEqual(['manager', 'lead', 'worker']);
+  });
 
   it.each(
     protectedControllers
