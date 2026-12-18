@@ -178,36 +178,24 @@ describe('TasksService', () => {
     );
   });
 
-  it('shows available tasks from the user subjects plus tasks from other academies', async () => {
+  it('shows every available task regardless of the user subjects', async () => {
     tasksRepository.find.mockResolvedValue([
       { id: 'math', projectId: 'math-project', title: 'Álgebra' },
       { id: 'spanish', projectId: 'spanish-project', title: 'Redacción' },
       { id: 'other', projectId: 'other-project', title: 'Plataforma' },
     ]);
-    projectsRepository.find.mockResolvedValue([
-      {
-        id: 'math-project',
-        code: 'MAT',
-        name: 'Academia Matemáticas',
-      },
-      {
-        id: 'spanish-project',
-        code: 'ESP',
-        name: 'Academia Español',
-      },
-      { id: 'other-project', code: 'SOP', name: 'Soporte general' },
+
+    const result = await service.findAvailable();
+
+    expect(result.map((task) => task.id)).toEqual([
+      'math',
+      'spanish',
+      'other',
     ]);
-    usersRepository.findOne.mockResolvedValue({
-      id: 'worker-1',
-      classSubjects: ['Matemáticas'],
+    expect(tasksRepository.find).toHaveBeenCalledWith({
+      where: { assigneeId: expect.anything(), status: 'todo' },
+      order: { title: 'ASC' },
     });
-
-    const result = await service.findAvailable({
-      id: 'worker-1',
-      role: 'worker',
-    });
-
-    expect(result.map((task) => task.id)).toEqual(['math', 'other']);
   });
 
   it('claims an unassigned pending task for the current user', async () => {
@@ -253,29 +241,6 @@ describe('TasksService', () => {
     await expect(
       service.claim('task-1', { id: 'lead-1', role: 'lead' }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(tasksRepository.save).not.toHaveBeenCalled();
-  });
-
-  it('rejects claiming a task from a different subject academy', async () => {
-    tasksRepository.findOne.mockResolvedValue({
-      id: 'task-1',
-      projectId: 'math-project',
-      assigneeId: null,
-      status: 'todo',
-    });
-    projectsRepository.findOne.mockResolvedValue({
-      id: 'math-project',
-      code: 'MAT',
-      name: 'Academia Matemáticas',
-    });
-    usersRepository.findOne.mockResolvedValue({
-      id: 'worker-1',
-      classSubjects: ['Español'],
-    });
-
-    await expect(
-      service.claim('task-1', { id: 'worker-1', role: 'worker' }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(tasksRepository.save).not.toHaveBeenCalled();
   });
 

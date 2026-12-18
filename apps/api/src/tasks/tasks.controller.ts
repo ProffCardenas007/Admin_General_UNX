@@ -52,8 +52,8 @@ export class TasksController {
 
   @Get('available')
   @Roles('lead', 'worker')
-  available(@Req() req: { user: { id: string; role: 'lead' | 'worker' } }) {
-    return this.tasksService.findAvailable(req.user);
+  available() {
+    return this.tasksService.findAvailable();
   }
 
   @Get('fortnight-load')

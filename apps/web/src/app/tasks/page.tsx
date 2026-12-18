@@ -1600,13 +1600,24 @@ export default function TasksPage() {
 
       {canManagePlanning ? (
         <section className="kpi-card fade-up overflow-hidden p-0" aria-label="Mis tareas">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
-            <h2 className="text-lg font-semibold">
-              Mis tareas <span className="text-sm font-normal text-[var(--ink-muted)]">({myTasks.length})</span>
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-700 bg-gradient-to-r from-indigo-800 via-indigo-700 to-blue-600 px-5 py-5 text-white">
+            <div className="flex items-start gap-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/15 text-sm font-black">
+                03
+              </span>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-100">
+                  Asignación personal
+                </p>
+                <h2 className="mt-1 text-2xl font-black tracking-tight text-white">
+                  Mis tareas{" "}
+                  <span className="text-sm font-bold text-indigo-100">({myTasks.length})</span>
+                </h2>
+              </div>
+            </div>
             <div className="flex flex-wrap items-center gap-3">
               {myTasksExpanded ? (
-                <label className="flex items-center gap-2 text-sm text-[var(--ink-muted)]">
+                <label className="flex items-center gap-2 text-sm font-medium text-indigo-50">
                   <input
                     type="checkbox"
                     checked={showMyDoneTasks}
@@ -1620,7 +1631,7 @@ export default function TasksPage() {
                 aria-expanded={myTasksExpanded}
                 aria-controls="my-tasks-list"
                 onClick={() => setMyTasksExpanded((expanded) => !expanded)}
-                className="ui-btn ui-btn-secondary ui-btn-sm"
+                className="ui-btn ui-btn-sm border-white/50 bg-white text-indigo-800 shadow-sm hover:bg-indigo-50"
               >
                 {myTasksExpanded ? "Ocultar" : "Desplegar"}
               </button>
@@ -1665,9 +1676,28 @@ export default function TasksPage() {
       ) : null}
 
       <section className="glass-panel fade-up p-6 md:p-8">
-        {canManagePlanning ? <h2 className="text-2xl font-semibold tracking-tight">Tareas del equipo</h2> : null}
+        {canManagePlanning ? (
+          <div className="-mx-6 -mt-6 mb-5 border-b border-violet-700 bg-gradient-to-r from-violet-800 via-violet-700 to-fuchsia-600 px-6 py-5 text-white md:-mx-8 md:-mt-8 md:px-8">
+            <div className="flex items-start gap-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/15 text-sm font-black">
+                04
+              </span>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-violet-100">
+                  Coordinación y seguimiento
+                </p>
+                <h2 className="mt-1 text-2xl font-black tracking-tight text-white">
+                  Tareas del equipo
+                </h2>
+                <p className="mt-1 text-sm font-medium text-violet-50/90">
+                  Consulta la carga del equipo por especialidad, academia, proyecto, persona y quincena.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
-        <div className="mt-5 rounded-2xl border border-[var(--line)] bg-gradient-to-r from-white via-[var(--background)] to-white p-4">
+        <div className={`${canManagePlanning ? "" : "mt-5"} rounded-2xl border border-[var(--line)] bg-gradient-to-r from-white via-[var(--background)] to-white p-4`}>
           <button
             type="button"
             aria-expanded={operationalViewExpanded}

@@ -13,6 +13,43 @@ import {
 import type { AvailableTaskGroup } from "./taskLogic";
 import type { TaskRow } from "./types";
 
+const academyStyles: Record<
+  AvailableTaskGroup["academy"],
+  {
+    activeTab: string;
+    inactiveTab: string;
+    panel: string;
+    count: string;
+    card: string;
+    status: string;
+  }
+> = {
+  mathematics: {
+    activeTab: "border-blue-600 bg-blue-600 text-white shadow-sm",
+    inactiveTab: "border-blue-200 bg-blue-50 text-blue-800 hover:border-blue-300 hover:bg-blue-100",
+    panel: "border-blue-200 bg-blue-50/40",
+    count: "border-blue-200 bg-blue-100 text-blue-800",
+    card: "border-blue-200 bg-white",
+    status: "text-blue-700",
+  },
+  spanish: {
+    activeTab: "border-amber-600 bg-amber-600 text-white shadow-sm",
+    inactiveTab: "border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-300 hover:bg-amber-100",
+    panel: "border-amber-200 bg-amber-50/40",
+    count: "border-amber-200 bg-amber-100 text-amber-800",
+    card: "border-amber-200 bg-white",
+    status: "text-amber-700",
+  },
+  other: {
+    activeTab: "border-violet-600 bg-violet-600 text-white shadow-sm",
+    inactiveTab: "border-violet-200 bg-violet-50 text-violet-800 hover:border-violet-300 hover:bg-violet-100",
+    panel: "border-violet-200 bg-violet-50/40",
+    count: "border-violet-200 bg-violet-100 text-violet-800",
+    card: "border-violet-200 bg-white",
+    status: "text-violet-700",
+  },
+};
+
 /**
  * "Mis tareas en curso": the person's tasks that are running or paused, each with
  * the time already saved, how much of the authorized hours it has used and the
@@ -48,10 +85,16 @@ export default function ActiveTasksPanel({
   const [openAvailableProjects, setOpenAvailableProjects] = useState<Set<string>>(
     () => new Set(),
   );
+  const [selectedAvailableAcademy, setSelectedAvailableAcademy] =
+    useState<AvailableTaskGroup["academy"]>("mathematics");
   const availableCount = availableTaskGroups.reduce(
     (total, group) => total + group.total,
     0,
   );
+  const selectedAvailableGroup =
+    availableTaskGroups.find(
+      (group) => group.academy === selectedAvailableAcademy,
+    ) ?? availableTaskGroups[0];
   const toggleAvailableProject = (projectId: string) => {
     setOpenAvailableProjects((current) => {
       const next = new Set(current);
@@ -76,27 +119,38 @@ export default function ActiveTasksPanel({
   const summary = summarizeActiveTasks(tasks, nowMs);
 
   return (
-    <section
-      className="mt-5 rounded-2xl border border-[var(--line)] bg-white p-4"
-      aria-label="Mis tareas en curso"
-    >
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Mis tareas en curso</h2>
-          <p className="text-sm text-[var(--ink-muted)]">
-            El tiempo se guarda al pausar o finalizar. Al iniciar otra tarea, la que estaba corriendo se pausa
-            sola.
-          </p>
+    <>
+      <section
+        className="mt-5 overflow-hidden rounded-2xl border-2 border-emerald-300 bg-white p-4 shadow-[0_14px_35px_rgba(5,150,105,0.12)]"
+        aria-label="Mis tareas en curso"
+      >
+      <div className="-mx-4 -mt-4 flex flex-col gap-4 border-b border-emerald-700 bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-600 px-5 py-5 text-white md:flex-row md:items-center md:justify-between">
+        <div className="flex items-start gap-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/15 text-sm font-black shadow-inner">
+            01
+          </span>
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-100">
+              Seguimiento personal
+            </p>
+            <h2 className="mt-1 text-2xl font-black tracking-tight text-white">
+              Mis tareas en curso
+            </h2>
+            <p className="mt-1 max-w-3xl text-sm font-medium text-emerald-50/90">
+              El tiempo se guarda al pausar o finalizar. Al iniciar otra tarea, la que estaba corriendo se pausa
+              sola.
+            </p>
+          </div>
         </div>
         {tasks.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-            <span className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-emerald-700">
+            <span className="rounded-full border border-white/50 bg-white px-3 py-1.5 text-emerald-800 shadow-sm">
               {summary.running} corriendo
             </span>
-            <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-amber-700">
+            <span className="rounded-full border border-white/50 bg-white px-3 py-1.5 text-amber-800 shadow-sm">
               {summary.paused} en pausa
             </span>
-            <span className="rounded-full border border-[var(--line)] bg-[var(--background)] px-3 py-1">
+            <span className="rounded-full border border-white/40 bg-white/15 px-3 py-1.5 text-white">
               Tiempo registrado: {formatActiveDuration({ activeSeconds: summary.totalSeconds }, nowMs)}
             </span>
           </div>
@@ -232,39 +286,108 @@ export default function ActiveTasksPanel({
         </div>
       )}
 
-      <div className="mt-5 border-t border-[var(--line)] pt-4">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h3 className="font-semibold">Tareas disponibles para tomar</h3>
-            <p className="text-sm text-[var(--ink-muted)]">
-              Actividades publicadas sin responsable. Al tomar una, quedará asignada a tu usuario.
-            </p>
+      </section>
+
+      <section
+        className="mt-6 overflow-hidden rounded-2xl border-2 border-sky-300 bg-sky-50/30 p-4 shadow-[0_14px_35px_rgba(2,132,199,0.12)]"
+        aria-label="Tareas disponibles para tomar"
+      >
+        <div className="-mx-4 -mt-4 flex flex-col gap-4 border-b border-sky-700 bg-gradient-to-r from-sky-800 via-sky-700 to-cyan-600 px-5 py-5 text-white md:flex-row md:items-center md:justify-between">
+          <div className="flex items-start gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/15 text-sm font-black shadow-inner">
+              02
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-100">
+                Nuevas oportunidades
+              </p>
+              <h3 className="mt-1 text-2xl font-black tracking-tight text-white">
+                Tareas disponibles para tomar
+              </h3>
+              <p className="mt-1 max-w-3xl text-sm font-medium text-sky-50/90">
+                Actividades publicadas sin responsable. Al tomar una, quedará asignada a tu usuario.
+              </p>
+            </div>
           </div>
-          <span className="w-fit rounded-full border border-[var(--line)] bg-[var(--background)] px-3 py-1 text-xs font-semibold">
+          <span className="w-fit rounded-full border border-white/50 bg-white px-3 py-1.5 text-xs font-black text-sky-800 shadow-sm">
             {availableCount} disponibles
           </span>
         </div>
 
         {availableCount === 0 ? (
           <p className="mt-3 rounded-xl border border-dashed border-[var(--line)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--ink-muted)]">
-            No hay tareas disponibles para tus materias por el momento.
+            No hay tareas disponibles por el momento.
           </p>
         ) : (
-          <div className="mt-4 space-y-5">
-            {availableTaskGroups.map((group) => (
-              <section key={group.academy} aria-label={`Tareas disponibles de ${group.label}`}>
-                <div className="flex items-center gap-2">
-                  <h4 className="font-semibold">{group.label}</h4>
-                  <span className="rounded-full border border-[var(--line)] bg-[var(--background)] px-2 py-0.5 text-xs">
-                    {group.total}
+          <div className="mt-4">
+            <div
+              className="flex gap-2 overflow-x-auto pb-2"
+              role="tablist"
+              aria-label="Academias con tareas disponibles"
+            >
+              {availableTaskGroups.map((group) => {
+                const selected = group.academy === selectedAvailableGroup.academy;
+                const styles = academyStyles[group.academy];
+                return (
+                  <button
+                    key={group.academy}
+                    type="button"
+                    role="tab"
+                    id={`available-academy-tab-${group.academy}`}
+                    aria-selected={selected}
+                    aria-controls={`available-academy-panel-${group.academy}`}
+                    onClick={() => setSelectedAvailableAcademy(group.academy)}
+                    className={`flex shrink-0 items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+                      selected ? styles.activeTab : styles.inactiveTab
+                    }`}
+                  >
+                    {group.label}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        selected ? "bg-white/20 text-white" : styles.count
+                      }`}
+                    >
+                      {group.total}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedAvailableGroup ? (
+              <section
+                id={`available-academy-panel-${selectedAvailableGroup.academy}`}
+                role="tabpanel"
+                aria-labelledby={`available-academy-tab-${selectedAvailableGroup.academy}`}
+                className={`mt-2 rounded-2xl border p-3 md:p-4 ${
+                  academyStyles[selectedAvailableGroup.academy].panel
+                }`}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-semibold">{selectedAvailableGroup.label}</h4>
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Selecciona un proyecto para consultar sus tareas disponibles.
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                      academyStyles[selectedAvailableGroup.academy].count
+                    }`}
+                  >
+                    {selectedAvailableGroup.total} disponibles
                   </span>
                 </div>
-                <div className="mt-2 space-y-2">
-                  {group.projects.map((projectGroup) => {
+
+                <div className="space-y-2">
+                  {selectedAvailableGroup.projects.map((projectGroup) => {
                     const isOpen = openAvailableProjects.has(projectGroup.projectId);
                     const panelId = `available-project-${projectGroup.projectId}`;
                     return (
-                      <div key={projectGroup.projectId} className="rounded-xl border border-[var(--line)] bg-white">
+                      <div
+                        key={projectGroup.projectId}
+                        className="overflow-hidden rounded-xl border border-white/80 bg-white shadow-sm"
+                      >
                         <button
                           type="button"
                           aria-expanded={isOpen}
@@ -289,9 +412,20 @@ export default function ActiveTasksPanel({
                             {projectGroup.tasks.map((task) => {
                               const saving = savingTaskId === task.id;
                               return (
-                                <article key={task.id} className="flex flex-col rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
+                                <article
+                                  key={task.id}
+                                  className={`flex flex-col rounded-2xl border p-4 shadow-sm ${
+                                    academyStyles[selectedAvailableGroup.academy].card
+                                  }`}
+                                >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-sky-700">Disponible</span>
+                                    <span
+                                      className={`text-xs font-semibold ${
+                                        academyStyles[selectedAvailableGroup.academy].status
+                                      }`}
+                                    >
+                                      Disponible
+                                    </span>
                                     <span className="font-mono text-xs text-[var(--ink-muted)]">{task.code}</span>
                                   </div>
                                   <p className="mt-2 break-words text-sm font-semibold">{task.title}</p>
@@ -333,10 +467,10 @@ export default function ActiveTasksPanel({
                   })}
                 </div>
               </section>
-            ))}
+            ) : null}
           </div>
         )}
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
