@@ -177,8 +177,8 @@ export default function WeekSchedule({
             ) : null}
             <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-[var(--ink-soft)]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-5 rounded-sm border border-emerald-300/25 bg-emerald-300/[0.08]" />
-                Espacio sin clase
+                <span className="h-3 w-5 rounded-sm border border-emerald-200/50 bg-emerald-100/40" />
+                Espacio disponible
               </span>
               <span>Cada hora está dividida en dos medias horas.</span>
               <span>Las clases conservan su hora y duración reales.</span>
@@ -202,7 +202,7 @@ export default function WeekSchedule({
 
             <div className="overflow-x-auto pb-2">
               <div
-                className="grid min-w-[980px] gap-px overflow-hidden rounded-lg border border-black/70 bg-black/70"
+                className="grid min-w-[980px] gap-px overflow-hidden rounded-lg border border-black/25 bg-black/25"
                 style={{ gridTemplateColumns: "70px repeat(7, minmax(125px, 1fr))" }}
               >
                 <div className="sticky left-0 top-0 z-30 bg-[var(--card)] px-2 py-2 text-center text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
@@ -222,7 +222,7 @@ export default function WeekSchedule({
                   {GRID_SLOTS.filter((minutes) => minutes % 60 === 0).map((minutes) => (
                     <div
                       key={minutes}
-                      className="absolute left-0 right-0 border-t border-black/70 px-2 pt-1 font-mono text-[10px] font-medium text-[var(--accent)]"
+                      className="absolute left-0 right-0 border-t border-black/25 px-2 pt-1 font-mono text-[10px] font-medium text-[var(--accent)]"
                       style={{
                         top: `${((minutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT}px`,
                         height: `${GRID_SLOT_HEIGHT * 2}px`,
@@ -249,22 +249,19 @@ export default function WeekSchedule({
                         return (
                           <div
                             key={minutes}
-                            aria-label={`${day.day} ${formatGridTime(minutes)}: ${isFree ? "Sin clase" : "Con clase"}`}
+                            aria-label={`${day.day} ${formatGridTime(minutes)}: ${isFree ? "Disponible" : "Ocupado"}`}
                             className={`absolute left-0 right-0 border-t ${
                               minutes % 60 === 0
-                                ? "border-black/70"
-                                : "border-dashed border-black/35"
+                                ? "border-black/25"
+                                : "border-dashed border-black/10"
                             } ${
-                              isFree ? "bg-emerald-300/[0.06]" : "bg-white/[0.01]"
+                              isFree ? "bg-emerald-100/20" : "bg-white/[0.01]"
                             }`}
                             style={{
                               top: `${((minutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT}px`,
                               height: `${GRID_SLOT_HEIGHT}px`,
                             }}
                           >
-                            {isFree && minutes % 60 === 0 ? (
-                              <span className="px-1.5 text-[9px] text-emerald-700/70">Sin clase</span>
-                            ) : null}
                           </div>
                         );
                       })}
