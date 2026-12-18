@@ -8,6 +8,9 @@ export const AVAILABILITY_STATUS_FLOW: AvailabilityStatus[] = [
   "busy",
 ];
 
+export const canEditAvailability = (role: string, saved: boolean) =>
+  role === "manager" || !saved;
+
 export const rotateAvailabilityStatus = (
   availability: AvailabilityMap,
   cellKey: string,

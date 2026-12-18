@@ -7,7 +7,10 @@ describe('TeacherAvailabilityService · datos del profesor', () => {
         id: 'p1',
         userId: 'u1',
         calendars: {
-          '2027A': { availability: { 'Lunes-7:00 am': 'busy' }, updatedAt: '2026-11-01T00:00:00Z' },
+          '2027A': {
+            availability: { 'Lunes-7:00 am': 'busy' },
+            updatedAt: '2026-11-01T00:00:00Z',
+          },
         },
         incidences: [],
         teaching: {},
@@ -19,7 +22,11 @@ describe('TeacherAvailabilityService · datos del profesor', () => {
       findOne: jest.fn().mockResolvedValue({ id: 'u1', classSubjects }),
       update: jest.fn(),
     };
-    const service = new TeacherAvailabilityService(profiles as never, users as never, {} as never);
+    const service = new TeacherAvailabilityService(
+      profiles as never,
+      users as never,
+      {} as never,
+    );
     return { service, profiles, users };
   };
 
@@ -34,10 +41,16 @@ describe('TeacherAvailabilityService · datos del profesor', () => {
       },
     });
 
-    expect(users.update).toHaveBeenCalledWith('u1', { classSubjects: ['Física', 'Matemáticas'] });
+    expect(users.update).toHaveBeenCalledWith('u1', {
+      classSubjects: ['Física', 'Matemáticas'],
+    });
     expect(profiles.save).toHaveBeenCalledWith(
       expect.objectContaining({
-        calendars: { '2027A': expect.objectContaining({ availability: { 'Lunes-7:00 am': 'busy' } }) },
+        calendars: {
+          '2027A': expect.objectContaining({
+            availability: { 'Lunes-7:00 am': 'busy' },
+          }),
+        },
       }),
     );
     expect(result.teaching.subjects).toEqual(['Matemáticas']);
@@ -59,5 +72,58 @@ describe('TeacherAvailabilityService · datos del profesor', () => {
     const { service, users } = setup(['Español']);
     await service.upsertByUserId('u1', { availability: {} });
     expect(users.update).not.toHaveBeenCalled();
+  });
+
+  it('impide que un usuario modifique una disponibilidad ya guardada', async () => {
+    const { service, profiles } = setup(['Español']);
+
+    await expect(
+      service.upsertMine(
+        'u1',
+        {
+          calendar: '2027A',
+          availability: { 'Lunes-7:00 am': 'full' },
+        },
+        'worker',
+      ),
+    ).rejects.toThrow('solo puede ser modificada por Gerencia');
+    expect(profiles.save).not.toHaveBeenCalled();
+  });
+
+  it('permite a un usuario guardar por primera vez un calendario', async () => {
+    const { service, profiles } = setup(['Español']);
+    profiles.findOne.mockResolvedValue({
+      id: 'p1',
+      userId: 'u1',
+      calendars: {},
+      incidences: [],
+      teaching: {},
+    });
+
+    const result = await service.upsertMine(
+      'u1',
+      {
+        calendar: '2027A',
+        availability: { 'Lunes-7:00 am': 'full' },
+      },
+      'worker',
+    );
+
+    expect(result.availability).toEqual({ 'Lunes-7:00 am': 'full' });
+  });
+
+  it('permite a Gerencia modificar un calendario guardado', async () => {
+    const { service } = setup(['Español']);
+
+    const result = await service.upsertMine(
+      'u1',
+      {
+        calendar: '2027A',
+        availability: { 'Martes-8:00 am': 'confirm' },
+      },
+      'manager',
+    );
+
+    expect(result.availability).toEqual({ 'Martes-8:00 am': 'confirm' });
   });
 });

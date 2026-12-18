@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { rotateAvailabilityStatus, type AvailabilityMap } from "./availability.ts";
+import {
+  canEditAvailability,
+  rotateAvailabilityStatus,
+  type AvailabilityMap,
+} from "./availability.ts";
 
 describe("availability color cycle", () => {
   it("cycles gray, green, yellow, red and back to gray", () => {
@@ -29,5 +33,18 @@ describe("availability color cycle", () => {
     assert.deepEqual(rotateAvailabilityStatus(availability, "Lunes-7:00 am"), {
       "Martes-8:00 am": "full",
     });
+  });
+});
+
+describe("saved availability permissions", () => {
+  it("allows the first capture for every teaching role", () => {
+    assert.equal(canEditAvailability("worker", false), true);
+    assert.equal(canEditAvailability("lead", false), true);
+  });
+
+  it("locks saved availability except for management", () => {
+    assert.equal(canEditAvailability("worker", true), false);
+    assert.equal(canEditAvailability("lead", true), false);
+    assert.equal(canEditAvailability("manager", true), true);
   });
 });

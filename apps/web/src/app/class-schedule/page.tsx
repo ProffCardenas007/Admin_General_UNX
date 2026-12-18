@@ -11,6 +11,7 @@ import { currentCalendar, previousCalendar } from "../../lib/calendar";
 import { sortByLabel } from "../../lib/sort";
 import {
   AVAILABILITY_STATUS_FLOW,
+  canEditAvailability,
   rotateAvailabilityStatus,
   type AvailabilityDisplayStatus,
   type AvailabilityMap,
@@ -300,6 +301,9 @@ export default function ClassSchedulePage() {
 
   const timeSlots = useMemo(() => buildTimeSlots(), []);
   const canDeleteIncidences = currentRole === "manager";
+  const availabilityLocked =
+    loadedCalendar.code === calendar &&
+    !canEditAvailability(currentRole, loadedCalendar.saved);
 
   const buildAvailabilitySnapshot = (source: AvailabilityMap) => {
     return normalizeAvailability(source);
@@ -380,6 +384,7 @@ export default function ClassSchedulePage() {
   };
 
   const rotateStatus = (day: string, slot: string) => {
+    if (availabilityLocked) return;
     const cellKey = `${day}-${slot}`;
     setAvailability((current) => rotateAvailabilityStatus(current, cellKey));
     setHasPendingAvailabilityChanges(true);
@@ -387,7 +392,7 @@ export default function ClassSchedulePage() {
   };
 
   const onSaveAvailability = async () => {
-    if (loadedCalendar.code !== calendar) return;
+    if (loadedCalendar.code !== calendar || availabilityLocked) return;
     try {
       await axios.put(
         `${API_URL}/teacher-availability/me`,
@@ -541,10 +546,14 @@ export default function ClassSchedulePage() {
                 <button
                   type="button"
                   onClick={onSaveAvailability}
-                  disabled={loadedCalendar.code !== calendar || !hasPendingAvailabilityChanges}
+                  disabled={
+                    availabilityLocked ||
+                    loadedCalendar.code !== calendar ||
+                    !hasPendingAvailabilityChanges
+                  }
                   className="ui-btn ui-btn-primary h-8 px-3 text-xs"
                 >
-                  Guardar cambios
+                  {availabilityLocked ? "Disponibilidad guardada" : "Guardar disponibilidad"}
                 </button>
               ) : null}
             </div>
@@ -559,7 +568,11 @@ export default function ClassSchedulePage() {
           <>
             <div className="flex flex-wrap items-end gap-3 border-b border-white/10 px-4 py-3 md:px-5">
               <CalendarSelect value={calendar} saved={savedCalendars} onChange={onCalendarChange} />
-              {loadedCalendar.code === calendar && !loadedCalendar.saved ? (
+              {availabilityLocked ? (
+                <p className="text-xs font-semibold text-[var(--accent)]">
+                  Disponibilidad guardada. Solo Gerencia puede modificarla.
+                </p>
+              ) : loadedCalendar.code === calendar && !loadedCalendar.saved ? (
                 <>
                   <p className="text-xs font-semibold text-amber-700">Aún no has guardado tu disponibilidad de {calendar}.</p>
                   {savedCalendars.includes(previousCalendar(calendar)) ? (
@@ -629,9 +642,10 @@ export default function ClassSchedulePage() {
                             key={cellKey}
                             type="button"
                             onClick={() => rotateStatus(day, slot)}
+                            disabled={availabilityLocked}
                             aria-label={`${day} ${slot}: ${statusMeta.label}`}
                             title={`${day} ${slot} - ${statusMeta.label}`}
-                            className="group h-6 border border-white/10 bg-white/[0.02] p-0 text-left transition hover:border-white/30 hover:bg-white/[0.04]"
+                            className="group h-6 border border-white/10 bg-white/[0.02] p-0 text-left transition hover:border-white/30 hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-80"
                           >
                             <span
                               className={`flex h-full w-full items-center justify-center border text-[10px] font-semibold transition ${statusMeta.className}`}
@@ -752,6 +766,7 @@ export default function ClassSchedulePage() {
             <WeekSchedule
               title="Mi horario"
               classes={assignedClasses}
+              incidences={currentRole === "manager" ? [] : incidences}
               loading={loadingSchedule}
               emptyText="Aún no tienes clases programadas."
               showTeacher={currentRole === "manager"}

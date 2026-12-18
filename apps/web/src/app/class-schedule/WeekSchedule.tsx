@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
   addDays,
   dateFromKey,
@@ -37,6 +37,15 @@ export type AssignedClassRow = {
   notes?: string | null;
 };
 
+export type ScheduleIncidenceRow = {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  reason: string;
+  teacherName?: string;
+};
+
 function formatCalendarDate(value: Date) {
   return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" }).format(value);
 }
@@ -49,9 +58,29 @@ function formatGridTime(minutes: number) {
   return `${hour12}:${minuteText} ${suffix}`;
 }
 
+function scheduleEventStyle(
+  startMinutes: number,
+  endMinutes: number,
+  column: number,
+  columnCount: number,
+): CSSProperties {
+  return {
+    top: `${((startMinutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT + 1}px`,
+    height: `${Math.max(
+      ((endMinutes - startMinutes) / SCHEDULE_GRID_SLOT_MINUTES) *
+        GRID_SLOT_HEIGHT -
+        2,
+      GRID_SLOT_HEIGHT - 2,
+    )}px`,
+    left: `${(column / columnCount) * 100}%`,
+    width: `calc(${100 / columnCount}% - 2px)`,
+  };
+}
+
 type Props = {
   title: string;
   classes: AssignedClassRow[];
+  incidences?: ScheduleIncidenceRow[];
   loading: boolean;
   emptyText: string;
   /** Muestra el profesor en todas las clases (no solo en las suplencias). */
@@ -66,6 +95,7 @@ type Props = {
 export default function WeekSchedule({
   title,
   classes,
+  incidences = [],
   loading,
   emptyText,
   showTeacher,
@@ -77,8 +107,12 @@ export default function WeekSchedule({
   const [chosenWeek, setChosenWeek] = useState(currentWeekStart);
 
   const availableWeekStarts = useMemo(
-    () => scheduleWeekStarts(classes.map((assignedClass) => assignedClass.classDate)),
-    [classes],
+    () =>
+      scheduleWeekStarts([
+        ...classes.map((assignedClass) => assignedClass.classDate),
+        ...incidences.map((incidence) => incidence.date),
+      ]),
+    [classes, incidences],
   );
   const selectedWeekStart = availableWeekStarts.includes(chosenWeek)
     ? chosenWeek
@@ -102,9 +136,25 @@ export default function WeekSchedule({
     grouped.forEach((rows) => rows.sort((left, right) => left.startTime.localeCompare(right.startTime)));
     return grouped;
   }, [classes]);
+  const incidencesByDate = useMemo(() => {
+    const grouped = new Map<string, ScheduleIncidenceRow[]>();
+    incidences.forEach((incidence) => {
+      const current = grouped.get(incidence.date) ?? [];
+      current.push(incidence);
+      grouped.set(incidence.date, current);
+    });
+    grouped.forEach((rows) =>
+      rows.sort((left, right) => left.startTime.localeCompare(right.startTime)),
+    );
+    return grouped;
+  }, [incidences]);
   const selectedWeekIndex = availableWeekStarts.indexOf(selectedWeekStart);
   const selectedWeekClassCount = selectedWeekDates.reduce(
     (total, day) => total + (classesByDate.get(day.key)?.length ?? 0),
+    0,
+  );
+  const selectedWeekIncidenceCount = selectedWeekDates.reduce(
+    (total, day) => total + (incidencesByDate.get(day.key)?.length ?? 0),
     0,
   );
   const selectedWeekColorLegend = useMemo(() => {
@@ -123,7 +173,9 @@ export default function WeekSchedule({
       <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">{title}</p>
-          <p className="mt-1 text-xs text-[var(--ink-soft)]">{selectedWeekClassCount} clases en la semana seleccionada</p>
+          <p className="mt-1 text-xs text-[var(--ink-soft)]">
+            {selectedWeekClassCount} clases · {selectedWeekIncidenceCount} incidencias en la semana seleccionada
+          </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           {controls}
@@ -172,7 +224,7 @@ export default function WeekSchedule({
           <p className="text-sm text-[var(--ink-soft)]">Cargando horario...</p>
         ) : (
           <>
-            {classes.length === 0 ? (
+            {classes.length === 0 && incidences.length === 0 ? (
               <p className="mb-3 text-sm text-[var(--ink-soft)]">{emptyText}</p>
             ) : null}
             <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-[var(--ink-soft)]">
@@ -181,7 +233,7 @@ export default function WeekSchedule({
                 Espacio disponible
               </span>
               <span>Cada hora está dividida en dos medias horas.</span>
-              <span>Las clases conservan su hora y duración reales.</span>
+              <span>Las clases e incidencias conservan su hora y duración reales.</span>
               {combinedSchedule ? (
                 <span className="font-medium text-amber-700">
                   Selecciona una persona para identificar sus huecos individuales.
@@ -197,6 +249,12 @@ export default function WeekSchedule({
                     {color.label}
                   </span>
                 ))}
+              </div>
+            ) : null}
+            {selectedWeekIncidenceCount > 0 ? (
+              <div className="mb-3 inline-flex items-center gap-1.5 text-[10px] font-semibold text-rose-800">
+                <span className="h-3 w-5 rounded-sm border border-rose-800/70 bg-rose-400/90" aria-hidden="true" />
+                Incidencia
               </div>
             ) : null}
 
@@ -234,7 +292,22 @@ export default function WeekSchedule({
                 </div>
 
                 {selectedWeekDates.map((day) => {
-                  const positionedClasses = layoutScheduleEvents(classesByDate.get(day.key) ?? []);
+                  const positionedItems = layoutScheduleEvents([
+                    ...(classesByDate.get(day.key) ?? []).map((assignedClass) => ({
+                      kind: "class" as const,
+                      id: `class-${assignedClass.id}`,
+                      startTime: assignedClass.startTime,
+                      endTime: assignedClass.endTime,
+                      assignedClass,
+                    })),
+                    ...(incidencesByDate.get(day.key) ?? []).map((incidence) => ({
+                      kind: "incidence" as const,
+                      id: `incidence-${incidence.id}`,
+                      startTime: incidence.startTime,
+                      endTime: incidence.endTime,
+                      incidence,
+                    })),
+                  ]);
                   return (
                     <div
                       key={day.key}
@@ -243,7 +316,7 @@ export default function WeekSchedule({
                     >
                       {GRID_SLOTS.map((minutes) => {
                         const slotEnd = minutes + SCHEDULE_GRID_SLOT_MINUTES;
-                        const isFree = !positionedClasses.some(
+                        const isFree = !positionedItems.some(
                           (event) => event.startMinutes < slotEnd && event.endMinutes > minutes,
                         );
                         return (
@@ -266,56 +339,84 @@ export default function WeekSchedule({
                         );
                       })}
 
-                      {positionedClasses.map(({ item: assignedClass, startMinutes, endMinutes, column, columnCount }) => (
-                        <button
-                          type="button"
-                          key={assignedClass.id}
-                          data-class-id={assignedClass.id}
-                          disabled={!onClassClick}
-                          onClick={() => onClassClick?.(assignedClass)}
-                          title={`${assignedClass.startTime.slice(0, 5)} - ${assignedClass.endTime.slice(0, 5)} · ${assignedClass.courseName} · ${assignedClass.subjectName} · ${assignedClass.classroom || "Sin aula"}`}
-                          className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] shadow-sm ${classScheduleColor(assignedClass.courseName, assignedClass.subjectName).className} ${
-                            onClassClick ? "cursor-pointer hover:z-20 hover:border-[var(--accent)]" : "cursor-default"
-                          }`}
-                          style={{
-                            top: `${((startMinutes - SCHEDULE_GRID_START_MINUTES) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT + 1}px`,
-                            height: `${Math.max(
-                              ((endMinutes - startMinutes) / SCHEDULE_GRID_SLOT_MINUTES) * GRID_SLOT_HEIGHT - 2,
-                              GRID_SLOT_HEIGHT - 2,
-                            )}px`,
-                            left: `${(column / columnCount) * 100}%`,
-                            width: `calc(${100 / columnCount}% - 2px)`,
-                          }}
-                        >
-                          <p className="font-mono text-[9px] font-semibold text-[var(--accent)]">
-                            {assignedClass.startTime.slice(0, 5)}–{assignedClass.endTime.slice(0, 5)}
-                          </p>
-                          <p className="break-words font-semibold leading-tight text-[var(--foreground)]">
-                            {assignedClass.courseName}
-                          </p>
-                          <p className="break-words leading-tight text-[var(--ink-soft)]">{assignedClass.subjectName}</p>
-                          <p className="break-words leading-tight text-[var(--ink-muted)]">
-                            {assignedClass.classroom || "Sin aula"}
-                          </p>
-                          {assignedClass.isCovered ? (
-                            <>
-                              <p className="break-words font-semibold leading-tight text-emerald-700">
-                                Cubre: {assignedClass.coverTeacherName || assignedClass.effectiveTeacherName}
+                      {positionedItems.map(({ item, startMinutes, endMinutes, column, columnCount }) => {
+                        const positionStyle = scheduleEventStyle(
+                          startMinutes,
+                          endMinutes,
+                          column,
+                          columnCount,
+                        );
+
+                        if (item.kind === "incidence") {
+                          const incidence = item.incidence;
+                          return (
+                            <div
+                              key={item.id}
+                              data-incidence-id={incidence.id}
+                              title={`${incidence.startTime.slice(0, 5)} - ${incidence.endTime.slice(0, 5)} · Incidencia · ${incidence.reason || "Sin motivo"}`}
+                              className="absolute z-10 overflow-hidden rounded-md border border-rose-800/70 bg-rose-400/90 px-1.5 py-1 text-left text-[10px] shadow-sm"
+                              style={positionStyle}
+                            >
+                              <p className="font-mono text-[9px] font-semibold text-rose-950">
+                                {incidence.startTime.slice(0, 5)}–{incidence.endTime.slice(0, 5)}
                               </p>
-                              <p className="break-words leading-tight text-[var(--ink-muted)]">
-                                Titular: {assignedClass.teacherName}
+                              <p className="font-semibold leading-tight text-rose-950">Incidencia</p>
+                              <p className="break-words leading-tight text-rose-950">
+                                {incidence.reason || "Sin motivo"}
                               </p>
-                              {assignedClass.coverageNote ? (
-                                <p className="break-words leading-tight text-[var(--ink-muted)]">
-                                  {assignedClass.coverageNote}
+                              {incidence.teacherName ? (
+                                <p className="break-words leading-tight text-rose-900">
+                                  {incidence.teacherName}
                                 </p>
                               ) : null}
-                            </>
-                          ) : showTeacher ? (
-                            <p className="break-words leading-tight text-[var(--ink-muted)]">{assignedClass.teacherName}</p>
-                          ) : null}
-                        </button>
-                      ))}
+                            </div>
+                          );
+                        }
+
+                        const assignedClass = item.assignedClass;
+                        return (
+                          <button
+                            type="button"
+                            key={item.id}
+                            data-class-id={assignedClass.id}
+                            disabled={!onClassClick}
+                            onClick={() => onClassClick?.(assignedClass)}
+                            title={`${assignedClass.startTime.slice(0, 5)} - ${assignedClass.endTime.slice(0, 5)} · ${assignedClass.courseName} · ${assignedClass.subjectName} · ${assignedClass.classroom || "Sin aula"}`}
+                            className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] shadow-sm ${classScheduleColor(assignedClass.courseName, assignedClass.subjectName).className} ${
+                              onClassClick ? "cursor-pointer hover:z-20 hover:border-[var(--accent)]" : "cursor-default"
+                            }`}
+                            style={positionStyle}
+                          >
+                            <p className="font-mono text-[9px] font-semibold text-[var(--accent)]">
+                              {assignedClass.startTime.slice(0, 5)}–{assignedClass.endTime.slice(0, 5)}
+                            </p>
+                            <p className="break-words font-semibold leading-tight text-[var(--foreground)]">
+                              {assignedClass.courseName}
+                            </p>
+                            <p className="break-words leading-tight text-[var(--ink-soft)]">{assignedClass.subjectName}</p>
+                            <p className="break-words leading-tight text-[var(--ink-muted)]">
+                              {assignedClass.classroom || "Sin aula"}
+                            </p>
+                            {assignedClass.isCovered ? (
+                              <>
+                                <p className="break-words font-semibold leading-tight text-emerald-700">
+                                  Cubre: {assignedClass.coverTeacherName || assignedClass.effectiveTeacherName}
+                                </p>
+                                <p className="break-words leading-tight text-[var(--ink-muted)]">
+                                  Titular: {assignedClass.teacherName}
+                                </p>
+                                {assignedClass.coverageNote ? (
+                                  <p className="break-words leading-tight text-[var(--ink-muted)]">
+                                    {assignedClass.coverageNote}
+                                  </p>
+                                ) : null}
+                              </>
+                            ) : showTeacher ? (
+                              <p className="break-words leading-tight text-[var(--ink-muted)]">{assignedClass.teacherName}</p>
+                            ) : null}
+                          </button>
+                        );
+                      })}
                     </div>
                   );
                 })}

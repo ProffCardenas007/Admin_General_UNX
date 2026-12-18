@@ -64,4 +64,31 @@ describe("class schedule grid", () => {
     assert.equal(placement.startMinutes, 8 * 60);
     assert.equal(placement.endMinutes, 10 * 60 + 30);
   });
+
+  it("places an incidence beside an overlapping class", () => {
+    const placements = layoutScheduleEvents([
+      {
+        kind: "class",
+        startTime: "08:00",
+        endTime: "10:30",
+      },
+      {
+        kind: "incidence",
+        startTime: "09:00",
+        endTime: "10:00",
+      },
+    ]);
+
+    assert.deepEqual(
+      placements.map(({ item, column, columnCount }) => ({
+        kind: item.kind,
+        column,
+        columnCount,
+      })),
+      [
+        { kind: "class", column: 0, columnCount: 2 },
+        { kind: "incidence", column: 1, columnCount: 2 },
+      ],
+    );
+  });
 });

@@ -13,6 +13,7 @@ import type { PlanningNotify } from "./types";
 import { sortByLabel } from "../../lib/sort";
 import {
   AVAILABILITY_STATUS_FLOW,
+  rotateAvailabilityStatus,
   type AvailabilityDisplayStatus,
   type AvailabilityMap,
   type AvailabilityStatus,
@@ -207,6 +208,11 @@ export default function ClassAvailabilityPage() {
   const [registry, setRegistry] = useState<AvailabilityRegistry>({});
   const [selectedUserId, setSelectedUserId] = useState("");
   const [savingTeaching, setSavingTeaching] = useState(false);
+  const [savingAvailability, setSavingAvailability] = useState(false);
+  const [pendingAvailability, setPendingAvailability] = useState<{
+    key: string;
+    availability: AvailabilityMap;
+  } | null>(null);
   const [calendar, setCalendar] = useState(() => currentCalendar());
   // Sube tras importar o reiniciar para volver a pedir los datos.
   const [dataVersion, setDataVersion] = useState(0);
@@ -308,8 +314,89 @@ export default function ClassAvailabilityPage() {
     return registry[selectedUserId];
   }, [registry, selectedUserId]);
 
-  const selectedAvailability = selectedEntry?.availability ?? {};
+  const availabilitySelectionKey = `${calendar}:${selectedUserId}`;
+  const hasPendingAvailabilityChanges =
+    pendingAvailability?.key === availabilitySelectionKey;
+  const selectedAvailability = useMemo(
+    () =>
+      pendingAvailability?.key === availabilitySelectionKey
+        ? pendingAvailability.availability
+        : selectedEntry?.availability ?? {},
+    [availabilitySelectionKey, pendingAvailability, selectedEntry],
+  );
   const selectedIncidences = selectedEntry?.incidences ?? [];
+  const teamIncidences = useMemo(() => {
+    const namesByUserId = new Map(
+      users.map((user) => [user.id, user.fullName]),
+    );
+    return Object.entries(registry).flatMap(([userId, entry]) =>
+      entry.incidences.map((incidence) => ({
+        ...incidence,
+        teacherName: namesByUserId.get(userId),
+      })),
+    );
+  }, [registry, users]);
+
+  const confirmDiscardAvailability = () =>
+    !hasPendingAvailabilityChanges ||
+    window.confirm(
+      "Tienes cambios de disponibilidad sin guardar. ¿Deseas descartarlos?",
+    );
+
+  const onCalendarChange = (nextCalendar: string) => {
+    if (!confirmDiscardAvailability()) return;
+    setPendingAvailability(null);
+    setCalendar(nextCalendar);
+  };
+
+  const onSelectedUserChange = (nextUserId: string) => {
+    if (!confirmDiscardAvailability()) return;
+    setPendingAvailability(null);
+    setSelectedUserId(nextUserId);
+    setWholeTeam(false);
+  };
+
+  const onRotateAvailability = (day: string, slot: string) => {
+    if (!selectedUserId || savingAvailability) return;
+    const key = `${day}-${slot}`;
+    setPendingAvailability({
+      key: availabilitySelectionKey,
+      availability: rotateAvailabilityStatus(selectedAvailability, key),
+    });
+    setInfo("Tienes cambios de disponibilidad sin guardar.");
+    setError("");
+  };
+
+  const onSaveAvailability = async () => {
+    if (
+      !selectedUserId ||
+      !hasPendingAvailabilityChanges ||
+      savingAvailability
+    ) {
+      return;
+    }
+
+    setSavingAvailability(true);
+    try {
+      const response = await axios.put<AvailabilityRegistryEntry>(
+        `${API_URL}/teacher-availability/users/${selectedUserId}`,
+        { calendar, availability: selectedAvailability },
+        { headers: authHeaders() },
+      );
+      setRegistry((current) => ({
+        ...current,
+        [selectedUserId]: response.data,
+      }));
+      setPendingAvailability(null);
+      setInfo("Disponibilidad actualizada por Gerencia.");
+      setError("");
+    } catch {
+      setError("No se pudo actualizar la disponibilidad.");
+      setInfo("");
+    } finally {
+      setSavingAvailability(false);
+    }
+  };
 
   const onDeleteIncidence = async (incidenceId: string) => {
     if (!selectedUserId) {
@@ -419,7 +506,7 @@ export default function ClassAvailabilityPage() {
           <CalendarSelect
             value={calendar}
             saved={Object.values(registry).flatMap((entry) => entry.savedCalendars ?? [])}
-            onChange={setCalendar}
+            onChange={onCalendarChange}
           />
         <div className="w-full max-w-sm">
           <label htmlFor="availability-user-select" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
@@ -428,10 +515,7 @@ export default function ClassAvailabilityPage() {
           <select
             id="availability-user-select"
             value={selectedUserId}
-            onChange={(event) => {
-              setSelectedUserId(event.target.value);
-              setWholeTeam(false);
-            }}
+            onChange={(event) => onSelectedUserChange(event.target.value)}
             className="ui-control w-full"
           >
             {sortByLabel(users, (user) => user.fullName).map((user) => (
@@ -441,6 +525,16 @@ export default function ClassAvailabilityPage() {
             ))}
           </select>
         </div>
+        {activeSection === "availability" ? (
+          <button
+            type="button"
+            onClick={() => void onSaveAvailability()}
+            disabled={!hasPendingAvailabilityChanges || savingAvailability}
+            className="ui-btn ui-btn-primary h-9 px-4 text-xs"
+          >
+            {savingAvailability ? "Guardando..." : "Guardar disponibilidad"}
+          </button>
+        ) : null}
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Secciones">
@@ -469,7 +563,11 @@ export default function ClassAvailabilityPage() {
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
             {selectedUser?.fullName ?? "Esta persona"} aún no ha guardado su disponibilidad de {calendar}; las celdas grises indican horarios sin definir.
           </p>
-        ) : null}
+        ) : (
+          <p className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800">
+            Esta disponibilidad está guardada. Gerencia puede modificarla y volver a guardarla.
+          </p>
+        )}
         <div className="mt-4">
           <TeachingProfile
             value={selectedEntry?.teaching ?? EMPTY_TEACHING}
@@ -534,6 +632,7 @@ export default function ClassAvailabilityPage() {
             <WeekSchedule
               title={wholeTeam ? "Horario de todo el equipo" : `Horario de ${selectedUser?.fullName ?? "—"}`}
               classes={schedule.key === scheduleKey ? schedule.classes : []}
+              incidences={wholeTeam ? teamIncidences : selectedIncidences}
               loading={schedule.key !== scheduleKey}
               emptyText={schedule.failed ? "No se pudo cargar el horario." : "No hay clases programadas."}
               showTeacher={wholeTeam}
@@ -584,14 +683,21 @@ export default function ClassAvailabilityPage() {
                     const statusMeta = STATUS_META[status];
 
                     return (
-                      <div key={key} className="h-6 border border-white/10 bg-white/[0.02] p-0">
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => onRotateAvailability(day, slot)}
+                        disabled={savingAvailability}
+                        aria-label={`${day} ${slot}: ${statusMeta.label}`}
+                        className="h-6 border border-white/10 bg-white/[0.02] p-0 disabled:cursor-not-allowed"
+                      >
                         <span
                           className={`flex h-full w-full items-center justify-center border text-[10px] font-semibold ${statusMeta.className}`}
                           title={`${day} ${slot} - ${statusMeta.label}`}
                         >
                           {statusMeta.symbol}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </Fragment>

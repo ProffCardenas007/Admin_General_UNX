@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClassScheduleProfileEntity } from '../database/entities/class-schedule-profile.entity';
@@ -35,8 +39,14 @@ export class TeacherAvailabilityService {
     return this.findByUserId(userId, this.resolveCalendar(calendar));
   }
 
-  async upsertMine(userId: string, dto: UpsertTeacherAvailabilityDto) {
-    return this.upsertByUserId(userId, dto);
+  async upsertMine(
+    userId: string,
+    dto: UpsertTeacherAvailabilityDto,
+    role: 'manager' | 'lead' | 'worker',
+  ) {
+    return this.upsertByUserId(userId, dto, {
+      canOverwriteAvailability: role === 'manager',
+    });
   }
 
   async findRegistry(requested?: string) {
@@ -45,7 +55,9 @@ export class TeacherAvailabilityService {
       this.profileRepository.find(),
       this.userRepository.find({ select: ['id', 'classSubjects'] }),
     ]);
-    const subjectsByUser = new Map(users.map((user) => [user.id, user.classSubjects]));
+    const subjectsByUser = new Map(
+      users.map((user) => [user.id, user.classSubjects]),
+    );
     const registry: Record<
       string,
       {
@@ -62,7 +74,10 @@ export class TeacherAvailabilityService {
       registry[profile.userId] = {
         ...this.calendarData(profile, calendar),
         incidences: this.normalizeIncidences(profile.incidences),
-        teaching: this.buildTeaching(profile.teaching, subjectsByUser.get(profile.userId)),
+        teaching: this.buildTeaching(
+          profile.teaching,
+          subjectsByUser.get(profile.userId),
+        ),
       };
     });
 
@@ -80,14 +95,34 @@ export class TeacherAvailabilityService {
     return registry;
   }
 
-  async upsertByUserId(userId: string, dto: UpsertTeacherAvailabilityDto) {
+  async upsertByUserId(
+    userId: string,
+    dto: UpsertTeacherAvailabilityDto,
+    options: { canOverwriteAvailability: boolean } = {
+      canOverwriteAvailability: true,
+    },
+  ) {
     const user = await this.ensureUserExists(userId);
 
-    const currentProfile = await this.profileRepository.findOne({ where: { userId } });
-    const previousIncidenceSignature = this.buildIncidenceSignature(currentProfile?.incidences);
+    const currentProfile = await this.profileRepository.findOne({
+      where: { userId },
+    });
+    const previousIncidenceSignature = this.buildIncidenceSignature(
+      currentProfile?.incidences,
+    );
+
+    const calendar = this.resolveCalendar(dto.calendar);
+    if (
+      dto.availability !== undefined &&
+      currentProfile?.calendars?.[calendar] &&
+      !options.canOverwriteAvailability
+    ) {
+      throw new ForbiddenException(
+        'La disponibilidad guardada solo puede ser modificada por Gerencia.',
+      );
+    }
 
     // Solo se toca el calendario indicado, y solo si llega disponibilidad.
-    const calendar = this.resolveCalendar(dto.calendar);
     const calendars = { ...(currentProfile?.calendars ?? {}) };
     if (dto.availability) {
       calendars[calendar] = {
@@ -95,7 +130,9 @@ export class TeacherAvailabilityService {
         updatedAt: new Date().toISOString(),
       };
     }
-    const incidences = this.normalizeIncidences(dto.incidences ?? currentProfile?.incidences);
+    const incidences = this.normalizeIncidences(
+      dto.incidences ?? currentProfile?.incidences,
+    );
 
     let classSubjects = user.classSubjects ?? [];
     let teaching = currentProfile?.teaching ?? {};
@@ -104,7 +141,9 @@ export class TeacherAvailabilityService {
       teaching = { programs, modalities, venues };
       // Se conservan otras materias que la persona tuviera (de Usuarios o de la importación).
       classSubjects = [
-        ...classSubjects.filter((subject) => !TEACHING_OPTIONS.subjects.includes(subject)),
+        ...classSubjects.filter(
+          (subject) => !TEACHING_OPTIONS.subjects.includes(subject),
+        ),
         ...subjects,
       ];
       await this.userRepository.update(userId, {
@@ -122,7 +161,9 @@ export class TeacherAvailabilityService {
       }),
     );
 
-    const nextIncidenceSignature = this.buildIncidenceSignature(saved.incidences);
+    const nextIncidenceSignature = this.buildIncidenceSignature(
+      saved.incidences,
+    );
     if (nextIncidenceSignature !== previousIncidenceSignature) {
       await this.notifyManagersAboutIncidences(userId, incidences);
     }
@@ -137,7 +178,10 @@ export class TeacherAvailabilityService {
   private async findByUserId(userId: string, calendar: string) {
     const [profile, user] = await Promise.all([
       this.profileRepository.findOne({ where: { userId } }),
-      this.userRepository.findOne({ where: { id: userId }, select: ['id', 'classSubjects'] }),
+      this.userRepository.findOne({
+        where: { id: userId },
+        select: ['id', 'classSubjects'],
+      }),
     ]);
 
     if (!profile) {
@@ -167,7 +211,9 @@ export class TeacherAvailabilityService {
   }
 
   private resolveCalendar(calendar?: string) {
-    return calendar && CALENDAR_PATTERN.test(calendar) ? calendar : currentCalendar();
+    return calendar && CALENDAR_PATTERN.test(calendar)
+      ? calendar
+      : currentCalendar();
   }
 
   /** `updatedAt` vacío = esa persona todavía no guarda ese calendario. */
@@ -185,7 +231,9 @@ export class TeacherAvailabilityService {
   }
 
   private buildTeaching(
-    stored: { programs?: string[]; modalities?: string[]; venues?: string[] } | undefined,
+    stored:
+      | { programs?: string[]; modalities?: string[]; venues?: string[] }
+      | undefined,
     classSubjects: string[] | null | undefined,
   ): TeachingProfileDto {
     const only = (values: string[] | null | undefined, allowed: string[]) =>
@@ -252,17 +300,25 @@ export class TeacherAvailabilityService {
         };
       })
       .filter((item): item is IncidenceRow => item !== null)
-      .sort((a, b) => `${a.date}-${a.startTime}`.localeCompare(`${b.date}-${b.startTime}`));
+      .sort((a, b) =>
+        `${a.date}-${a.startTime}`.localeCompare(`${b.date}-${b.startTime}`),
+      );
   }
 
   private buildIncidenceSignature(raw: unknown) {
     const incidences = this.normalizeIncidences(raw);
     return incidences
-      .map((incidence) => `${incidence.date}|${incidence.startTime}|${incidence.endTime}|${incidence.reason}`)
+      .map(
+        (incidence) =>
+          `${incidence.date}|${incidence.startTime}|${incidence.endTime}|${incidence.reason}`,
+      )
       .join('||');
   }
 
-  private async notifyManagersAboutIncidences(userId: string, incidences: IncidenceRow[]) {
+  private async notifyManagersAboutIncidences(
+    userId: string,
+    incidences: IncidenceRow[],
+  ) {
     const managers = await this.userRepository.find({
       where: { role: 'manager', isActive: true },
       select: ['id', 'fullName'],

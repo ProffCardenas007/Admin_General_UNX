@@ -149,7 +149,6 @@ type NavItem = {
   href: string;
   icon: React.ReactNode;
   workerHidden?: boolean;
-  managerOnly?: boolean;
 };
 
 const MAIN_NAV: NavItem[] = [
@@ -164,7 +163,6 @@ const ACADEMIC_NAV: NavItem[] = [
   { label: "Clases", href: "/class-schedule", icon: <IconClassSchedule /> },
   { label: "Préstamo de material", href: "/academic/reservations", icon: <IconMaterial /> },
   { label: "Mandar a imprimir", href: "/academic/reservations/print", icon: <IconPrint /> },
-  { label: "Programación de clases", href: "/class-availability", icon: <IconClassAvailability />, managerOnly: true },
 ];
 
 const MANAGER_NAV: NavItem[] = [
@@ -174,6 +172,7 @@ const MANAGER_NAV: NavItem[] = [
   { label: "Desviación de horas", href: "/hours-deviation", icon: <IconHistory /> },
   { label: "Reporte", href: "/quincenas", icon: <IconQuincena /> },
   { label: "Historial", href: "/history", icon: <IconHistory /> },
+  { label: "Programación de clases", href: "/class-availability", icon: <IconClassAvailability /> },
 ];
 
 export default function AppNav() {
@@ -185,7 +184,7 @@ export default function AppNav() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [academicOpen, setAcademicOpen] = useState(
-    () => pathname.startsWith("/class-") || pathname.startsWith("/academic/"),
+    () => pathname.startsWith("/class-schedule") || pathname.startsWith("/academic/"),
   );
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -259,7 +258,7 @@ export default function AppNav() {
     : MAIN_NAV.filter((item) => !(isWorker && item.workerHidden));
   const visibleAcademic = isAdministrative
     ? ACADEMIC_NAV.filter((item) => item.href.startsWith("/academic/reservations"))
-    : ACADEMIC_NAV.filter((item) => !(item.managerOnly && !isManager));
+    : ACADEMIC_NAV;
   const isAcademicActive = visibleAcademic.some((item) => isActive(item.href));
   const isAcademicOpen = academicOpen;
 
