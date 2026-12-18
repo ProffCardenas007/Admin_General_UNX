@@ -27,7 +27,10 @@ import {
   dueSemaforo,
   filterActiveProjects,
   filterTasks,
+  getAdjacentQuincenaSelection,
+  getCurrentQuincenaSelection,
   getQuincenaRange,
+  groupAvailableTasksByAcademy,
   groupConsequentTasks,
   groupTasksByProject,
   type TaskGroup,
@@ -36,7 +39,7 @@ import {
   pickPriorityTasks,
   toDateKey,
 } from "./taskLogic";
-import { formatActiveDuration as formatDuration, pickAvailableTasks, pickMyActiveTasks } from "./timer";
+import { formatActiveDuration as formatDuration, pickMyActiveTasks } from "./timer";
 import type { HalfMonth, ProjectRow, TaskDraft, TaskRow, TaskUpdateRow, UserRow } from "./types";
 
 export default function TasksPage() {
@@ -45,6 +48,7 @@ export default function TasksPage() {
   const [role, setRole] = useState("");
   const [currentUserId, setCurrentUserId] = useState("");
   const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [availableTasks, setAvailableTasks] = useState<TaskRow[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,14 +93,13 @@ export default function TasksPage() {
   const [selectedAcademy, setSelectedAcademy] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedAssigneeId, setSelectedAssigneeId] = useState("");
-  const [activityYearMonth, setActivityYearMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  });
-  const [activityHalfMonth, setActivityHalfMonth] = useState<HalfMonth>(() =>
-    new Date().getDate() <= 15 ? "first" : "second",
+  const currentActivityQuincena = useMemo(() => getCurrentQuincenaSelection(), []);
+  const [activityYearMonth, setActivityYearMonth] = useState(
+    currentActivityQuincena.yearMonth,
   );
-  const [showAllActivityQuincenas, setShowAllActivityQuincenas] = useState(false);
+  const [activityHalfMonth, setActivityHalfMonth] = useState<HalfMonth>(
+    currentActivityQuincena.half,
+  );
   const activityQuincenaRange = useMemo(
     () => getQuincenaRange(activityYearMonth, activityHalfMonth),
     [activityHalfMonth, activityYearMonth],
@@ -107,6 +110,7 @@ export default function TasksPage() {
   const [exportError, setExportError] = useState("");
   const [showDoneTasks, setShowDoneTasks] = useState(false);
   const [showMyDoneTasks, setShowMyDoneTasks] = useState(false);
+  const [myTasksExpanded, setMyTasksExpanded] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [operationalViewExpanded, setOperationalViewExpanded] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -161,9 +165,12 @@ export default function TasksPage() {
       setLoading(true);
       const headers = authHeaders();
 
-      const [projectsResult, usersResult] = await Promise.allSettled([
+      const [projectsResult, usersResult, availableTasksResult] = await Promise.allSettled([
         axios.get(`${API_URL}/projects`, { headers }),
         axios.get(`${API_URL}/users`, { headers }),
+        currentRole === "lead" || currentRole === "worker"
+          ? axios.get(`${API_URL}/tasks/available`, { headers })
+          : Promise.resolve({ data: [] }),
       ]);
 
       let loadedTasks: TaskRow[] = [];
@@ -187,6 +194,11 @@ export default function TasksPage() {
       }
 
       setTasks(loadedTasks);
+      setAvailableTasks(
+        availableTasksResult.status === "fulfilled"
+          ? (availableTasksResult.value.data as TaskRow[])
+          : [],
+      );
       setTaskDrafts(
         Object.fromEntries(
           loadedTasks.map((task) => [
@@ -350,7 +362,7 @@ export default function TasksPage() {
     const range = getQuincenaRange(activityYearMonth, activityHalfMonth);
     setExportFromDate(range?.startKey ?? "");
     setExportToDate(range?.endKey ?? "");
-  }, [selectedAssigneeId]);
+  }, [activityHalfMonth, activityYearMonth, selectedAssigneeId]);
 
   const onExportUserActivity = async () => {
     if (!selectedAssigneeId || selectedAssigneeId === UNASSIGNED_SENTINEL) {
@@ -402,13 +414,6 @@ export default function TasksPage() {
   const selectAssignee = (assigneeId: string) => {
     const nextAssigneeId = selectedAssigneeId === assigneeId ? "" : assigneeId;
     setSelectedAssigneeId(nextAssigneeId);
-
-    if (nextAssigneeId) {
-      const now = new Date();
-      setActivityYearMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
-      setActivityHalfMonth(now.getDate() <= 15 ? "first" : "second");
-      setShowAllActivityQuincenas(false);
-    }
   };
 
   const filteredTasks = useMemo(
@@ -421,7 +426,6 @@ export default function TasksPage() {
         selectedAcademy,
         selectedProjectId,
         selectedAssigneeId,
-        showAllActivityQuincenas,
         activityRange: activityQuincenaRange,
       }),
     [
@@ -434,7 +438,6 @@ export default function TasksPage() {
       selectedProjectId,
       selectedAssigneeId,
       activityQuincenaRange,
-      showAllActivityQuincenas,
       showDoneTasks,
     ],
   );
@@ -508,9 +511,9 @@ export default function TasksPage() {
   );
 
   const myActiveTasks = useMemo(() => pickMyActiveTasks(tasks, currentUserId), [tasks, currentUserId]);
-  const availableTasks = useMemo(
-    () => pickAvailableTasks(tasks),
-    [tasks],
+  const availableTaskGroups = useMemo(
+    () => groupAvailableTasksByAcademy(availableTasks, projects),
+    [availableTasks, projects],
   );
 
   const taskDueSemaforo = (task: TaskRow) => dueSemaforo(task, todayIso);
@@ -625,6 +628,7 @@ export default function TasksPage() {
       setTasks((current) =>
         current.map((task) => (task.id === claimedTask.id ? claimedTask : task)),
       );
+      setAvailableTasks((current) => current.filter((task) => task.id !== claimedTask.id));
       setTaskDrafts((current) => ({
         ...current,
         [claimedTask.id]: {
@@ -1581,7 +1585,7 @@ export default function TasksPage() {
 
         <ActiveTasksPanel
           tasks={myActiveTasks}
-          availableTasks={availableTasks}
+          availableTaskGroups={availableTaskGroups}
           canClaim={role === "lead" || role === "worker"}
           projectLabel={projectLabel}
           savingTaskId={savingTaskId}
@@ -1600,29 +1604,46 @@ export default function TasksPage() {
             <h2 className="text-lg font-semibold">
               Mis tareas <span className="text-sm font-normal text-[var(--ink-muted)]">({myTasks.length})</span>
             </h2>
-            <label className="flex items-center gap-2 text-sm text-[var(--ink-muted)]">
-              <input
-                type="checkbox"
-                checked={showMyDoneTasks}
-                onChange={(event) => setShowMyDoneTasks(event.target.checked)}
-              />
-              Mostrar finalizadas
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {myTasksExpanded ? (
+                <label className="flex items-center gap-2 text-sm text-[var(--ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={showMyDoneTasks}
+                    onChange={(event) => setShowMyDoneTasks(event.target.checked)}
+                  />
+                  Mostrar finalizadas
+                </label>
+              ) : null}
+              <button
+                type="button"
+                aria-expanded={myTasksExpanded}
+                aria-controls="my-tasks-list"
+                onClick={() => setMyTasksExpanded((expanded) => !expanded)}
+                className="ui-btn ui-btn-secondary ui-btn-sm"
+              >
+                {myTasksExpanded ? "Ocultar" : "Desplegar"}
+              </button>
+            </div>
           </div>
-          {loading ? (
-            <div className="p-5">
-              <div className="ui-skeleton h-6 w-40" />
+          {myTasksExpanded ? (
+            <div id="my-tasks-list">
+              {loading ? (
+                <div className="p-5">
+                  <div className="ui-skeleton h-6 w-40" />
+                </div>
+              ) : myTasks.length === 0 ? (
+                <p className="ui-empty m-4 px-4 py-3 text-sm">No tienes tareas pendientes.</p>
+              ) : (
+                <div className="max-w-full overflow-x-auto">
+                  <table className="ui-table min-w-full w-full">
+                    {tableHead}
+                    <tbody>{myTasks.map(renderTask)}</tbody>
+                  </table>
+                </div>
+              )}
             </div>
-          ) : myTasks.length === 0 ? (
-            <p className="ui-empty m-4 px-4 py-3 text-sm">No tienes tareas pendientes.</p>
-          ) : (
-            <div className="max-w-full overflow-x-auto">
-              <table className="ui-table min-w-full w-full">
-                {tableHead}
-                <tbody>{myTasks.map(renderTask)}</tbody>
-              </table>
-            </div>
-          )}
+          ) : null}
         </section>
       ) : null}
 
@@ -1840,8 +1861,6 @@ export default function TasksPage() {
         {canManagePlanning ? (
           <div className="mt-6 space-y-4">
             <TaskFilterBar
-              search={search}
-              onSearch={setSearch}
               specialties={specialtyOptions.map((item) => ({ value: item.code, label: item.name }))}
               specialty={selectedSpecialty}
               onSpecialty={(value) => {
@@ -1850,11 +1869,10 @@ export default function TasksPage() {
                 setSelectedProjectId("");
                 setSelectedAssigneeId("");
               }}
-              academies={
-                role === "manager"
-                  ? availableAcademies.map((academy) => ({ value: academy.key, label: academy.label }))
-                  : null
-              }
+              academies={availableAcademies.map((academy) => ({
+                value: academy.key,
+                label: academy.label,
+              }))}
               academy={selectedAcademy}
               onAcademy={(value) => {
                 setSelectedAcademy(value);
@@ -1872,9 +1890,7 @@ export default function TasksPage() {
               }}
               people={(selectedProjectId
                 ? peopleForSelectedProject
-                : role === "manager"
-                  ? peopleWithTaskCounts
-                  : []
+                : peopleWithTaskCounts
               ).map((person) => ({ value: person.id, label: `${person.label} (${person.count})` }))}
               assigneeId={selectedAssigneeId}
               onAssignee={(value) => {
@@ -1886,7 +1902,6 @@ export default function TasksPage() {
               }}
               assigneeFallbackLabel={selectedAssigneeId ? assigneeLabel(selectedAssigneeId) : ""}
               onClear={() => {
-                setSearch("");
                 setSelectedSpecialty("");
                 setSelectedAcademy("");
                 setSelectedProjectId("");
@@ -1894,78 +1909,63 @@ export default function TasksPage() {
               }}
             />
 
-            {selectedAssigneeId ? (
-              <>
+            <>
               <div className="border-t border-[var(--line)] pt-4">
                 <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-                  Periodo de actividades
+                  Quincena del listado
                 </p>
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="text-xs text-[var(--ink-muted)]">
-                    Mes
-                    <input
-                      type="month"
-                      value={activityYearMonth}
-                      onChange={(event) => {
-                        setActivityYearMonth(event.target.value);
-                        setShowAllActivityQuincenas(false);
-                      }}
-                      className="mt-1 block rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-sm"
-                    />
-                  </label>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Quincena de actividades">
-                    <button
-                      type="button"
-                      aria-pressed={!showAllActivityQuincenas && activityHalfMonth === "first"}
-                      onClick={() => {
-                        setActivityHalfMonth("first");
-                        setShowAllActivityQuincenas(false);
-                      }}
-                      className={`ui-btn ui-btn-sm ${
-                        !showAllActivityQuincenas && activityHalfMonth === "first"
-                          ? "ui-btn-primary"
-                          : "ui-btn-secondary"
-                      }`}
-                    >
-                      1 al 15
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={!showAllActivityQuincenas && activityHalfMonth === "second"}
-                      onClick={() => {
-                        setActivityHalfMonth("second");
-                        setShowAllActivityQuincenas(false);
-                      }}
-                      className={`ui-btn ui-btn-sm ${
-                        !showAllActivityQuincenas && activityHalfMonth === "second"
-                          ? "ui-btn-primary"
-                          : "ui-btn-secondary"
-                      }`}
-                    >
-                      16 al fin de mes
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={showAllActivityQuincenas}
-                      onClick={() => setShowAllActivityQuincenas(true)}
-                      className={`ui-btn ui-btn-sm ${
-                        showAllActivityQuincenas ? "ui-btn-primary" : "ui-btn-secondary"
-                      }`}
-                    >
-                      Ver todas
-                    </button>
-                  </div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Cambiar quincena del listado">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const previous = getAdjacentQuincenaSelection(
+                        { yearMonth: activityYearMonth, half: activityHalfMonth },
+                        -1,
+                      );
+                      setActivityYearMonth(previous.yearMonth);
+                      setActivityHalfMonth(previous.half);
+                    }}
+                    className="ui-btn ui-btn-secondary ui-btn-sm"
+                  >
+                    ← Anterior
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      activityYearMonth === currentActivityQuincena.yearMonth &&
+                      activityHalfMonth === currentActivityQuincena.half
+                    }
+                    onClick={() => {
+                      setActivityYearMonth(currentActivityQuincena.yearMonth);
+                      setActivityHalfMonth(currentActivityQuincena.half);
+                    }}
+                    className="ui-btn ui-btn-secondary ui-btn-sm disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Quincena actual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = getAdjacentQuincenaSelection(
+                        { yearMonth: activityYearMonth, half: activityHalfMonth },
+                        1,
+                      );
+                      setActivityYearMonth(next.yearMonth);
+                      setActivityHalfMonth(next.half);
+                    }}
+                    className="ui-btn ui-btn-secondary ui-btn-sm"
+                  >
+                    Siguiente →
+                  </button>
                 </div>
                 <p className="mt-2 text-xs text-[var(--ink-muted)]">
-                  {showAllActivityQuincenas
-                    ? "Mostrando actividades de todas las quincenas."
-                    : activityQuincenaRange
-                      ? `Mostrando actividades con fecha de entrega del ${activityQuincenaRange.startKey} al ${activityQuincenaRange.endKey}.`
-                      : "Selecciona un mes valido."}
+                  {activityQuincenaRange
+                    ? `Mostrando tareas con fecha de entrega del ${activityQuincenaRange.startKey} al ${activityQuincenaRange.endKey}.`
+                    : "No se pudo determinar la quincena seleccionada."}
                 </p>
               </div>
 
-              {selectedAssigneeId !== UNASSIGNED_SENTINEL ? (
+              {selectedAssigneeId && selectedAssigneeId !== UNASSIGNED_SENTINEL ? (
                 <details className="border-t border-[var(--line)] pt-4">
                   <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
                     Exportar actividades
@@ -2009,8 +2009,7 @@ export default function TasksPage() {
                   )}
                 </details>
               ) : null}
-              </>
-            ) : null}
+            </>
           </div>
         ) : (
           <div className="mt-6">

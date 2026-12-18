@@ -43,8 +43,6 @@ function FilterSelect({
 
 /** Una sola barra de filtros para gerencia y líderes. */
 export default function TaskFilterBar(props: {
-  search: string;
-  onSearch: (value: string) => void;
   specialties: Option[];
   specialty: string;
   onSpecialty: (value: string) => void;
@@ -67,26 +65,11 @@ export default function TaskFilterBar(props: {
       ? [{ value: props.assigneeId, label: props.assigneeFallbackLabel }, ...props.people]
       : props.people;
   const hasFilters = Boolean(
-    props.search || props.specialty || props.academy || props.projectId || props.assigneeId,
+    props.specialty || props.academy || props.projectId || props.assigneeId,
   );
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <input
-          type="search"
-          value={props.search}
-          onChange={(event) => props.onSearch(event.target.value)}
-          placeholder="Buscar tarea por título o código"
-          aria-label="Buscar tarea"
-          className="ui-control min-w-[220px] flex-1"
-        />
-        {hasFilters ? (
-          <button type="button" onClick={props.onClear} className="ui-btn ui-btn-secondary ui-btn-sm">
-            Limpiar filtros
-          </button>
-        ) : null}
-      </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <FilterSelect
           label="Especialidad"
@@ -123,6 +106,11 @@ export default function TaskFilterBar(props: {
           hint={people.length === 0 ? "Elige proyecto" : undefined}
         />
       </div>
+      {hasFilters ? (
+        <button type="button" onClick={props.onClear} className="ui-btn ui-btn-secondary ui-btn-sm">
+          Limpiar filtros
+        </button>
+      ) : null}
     </div>
   );
 }

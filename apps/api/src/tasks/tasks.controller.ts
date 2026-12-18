@@ -50,6 +50,12 @@ export class TasksController {
     );
   }
 
+  @Get('available')
+  @Roles('lead', 'worker')
+  available(@Req() req: { user: { id: string; role: 'lead' | 'worker' } }) {
+    return this.tasksService.findAvailable(req.user);
+  }
+
   @Get('fortnight-load')
   @Roles('manager', 'lead')
   fortnightLoad(@Query('from') from?: string, @Query('to') to?: string) {

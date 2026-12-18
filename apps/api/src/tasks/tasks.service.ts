@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   EntityManager,
   In,
+  IsNull,
   Not,
   QueryFailedError,
   Repository,
@@ -32,6 +33,7 @@ import { ProjectScope, normalizeLeadSpecialties } from '../common/specialties';
 import { todayKey } from '../common/dates';
 import { TimeExtensionsService } from '../time-extensions/time-extensions.service';
 import { SpecialtyEntity } from '../database/entities/specialty.entity';
+import { canAccessTaskAcademy, inferTaskAcademy } from '../common/task-academy';
 
 @Injectable()
 export class TasksService {
@@ -101,7 +103,9 @@ export class TasksService {
       where: { code: scope, isActive: true },
     });
     if (!specialty) {
-      throw new BadRequestException('La especialidad no existe o está inactiva');
+      throw new BadRequestException(
+        'La especialidad no existe o está inactiva',
+      );
     }
     return specialty;
   }
@@ -226,8 +230,11 @@ export class TasksService {
       specialties?: ProjectScope[] | null;
     },
   ) {
-    const { project, period, task: existingTask } =
-      await this.findAdministrativeTask(scope, actor);
+    const {
+      project,
+      period,
+      task: existingTask,
+    } = await this.findAdministrativeTask(scope, actor);
     let task = existingTask;
 
     if (!task) {
@@ -526,6 +533,40 @@ export class TasksService {
 
     qb.orderBy('task.created_at', 'DESC');
     return qb.getMany();
+  }
+
+  async findAvailable(actor: { id: string; role: 'lead' | 'worker' }) {
+    const tasks = await this.tasksRepository.find({
+      where: { assigneeId: IsNull(), status: 'todo' },
+      order: { title: 'ASC' },
+    });
+    if (tasks.length === 0) {
+      return [];
+    }
+
+    const projectIds = [...new Set(tasks.map((task) => task.projectId))];
+    const [user, projects] = await Promise.all([
+      this.usersRepository.findOne({
+        where: { id: actor.id },
+        select: ['id', 'classSubjects'],
+      }),
+      this.projectsRepository.find({
+        where: { id: In(projectIds) },
+      }),
+    ]);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const projectsById = new Map(
+      projects.map((project) => [project.id, project]),
+    );
+    return tasks.filter((task) =>
+      canAccessTaskAcademy(
+        user.classSubjects,
+        inferTaskAcademy(projectsById.get(task.projectId)),
+      ),
+    );
   }
 
   /**
@@ -934,15 +975,10 @@ export class TasksService {
     }
 
     if (dto.assigneeId && dto.assigneeIds?.length) {
-      throw new BadRequestException(
-        'Use assigneeId or assigneeIds, not both',
-      );
+      throw new BadRequestException('Use assigneeId or assigneeIds, not both');
     }
 
-    if (
-      dto.teamId &&
-      (dto.assigneeId || (dto.assigneeIds?.length ?? 0) > 0)
-    ) {
+    if (dto.teamId && (dto.assigneeId || (dto.assigneeIds?.length ?? 0) > 0)) {
       throw new BadRequestException(
         'Use assigneeId, assigneeIds or teamId, not more than one',
       );
@@ -1355,6 +1391,24 @@ export class TasksService {
       if (task.status !== 'todo') {
         throw new BadRequestException(
           'Solo se pueden tomar tareas pendientes sin asignar.',
+        );
+      }
+
+      const [project, user] = await Promise.all([
+        this.projectsRepository.findOne({ where: { id: task.projectId } }),
+        this.usersRepository.findOne({
+          where: { id: actor.id },
+          select: ['id', 'classSubjects'],
+        }),
+      ]);
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+      if (
+        !canAccessTaskAcademy(user.classSubjects, inferTaskAcademy(project))
+      ) {
+        throw new ForbiddenException(
+          'Esta tarea pertenece a una academia distinta de tus materias.',
         );
       }
 

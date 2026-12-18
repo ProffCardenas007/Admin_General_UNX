@@ -8,10 +8,14 @@ import {
   daysBetweenKeys,
   filterActiveProjects,
   filterTasks,
+  getAdjacentQuincenaSelection,
+  getCurrentQuincenaSelection,
   getQuincenaRange,
   getUrgencyScore,
+  groupAvailableTasksByAcademy,
   groupConsequentTasks,
   groupTasksByProject,
+  inferTaskAcademy,
   listAvailableAcademies,
   peopleForProject,
   countPeopleWithTasks,
@@ -62,7 +66,6 @@ const baseFilters: TaskFilters = {
   selectedAcademy: "",
   selectedProjectId: "",
   selectedAssigneeId: "",
-  showAllActivityQuincenas: false,
   activityRange: null,
 };
 
@@ -93,6 +96,22 @@ describe("calendar days", () => {
     assert.deepEqual(getQuincenaRange("2026-02", "second"), { startKey: "2026-02-16", endKey: "2026-02-28" });
     assert.equal(getQuincenaRange("2026-13", "first"), null);
     assert.equal(getQuincenaRange("bad", "first"), null);
+  });
+
+  it("moves between quincenas across month and year boundaries", () => {
+    const current = getCurrentQuincenaSelection(new Date(2026, 11, 20));
+    assert.deepEqual(current, { yearMonth: "2026-12", half: "second" });
+    assert.deepEqual(getAdjacentQuincenaSelection(current, 1), {
+      yearMonth: "2027-01",
+      half: "first",
+    });
+    assert.deepEqual(
+      getAdjacentQuincenaSelection(
+        { yearMonth: "2027-01", half: "first" },
+        -1,
+      ),
+      { yearMonth: "2026-12", half: "second" },
+    );
   });
 });
 
@@ -170,26 +189,63 @@ describe("task filters", () => {
     assert.deepEqual(ids(filterTasks(tasks, projects, { ...baseFilters, selectedSpecialty: "creacion" })), ["b"]);
     assert.deepEqual(ids(filterTasks(tasks, projects, { ...baseFilters, selectedAcademy: "aca-1" })), ["a", "d"]);
     assert.deepEqual(ids(filterTasks(tasks, projects, { ...baseFilters, selectedProjectId: "p3" })), ["b"]);
-    const anyQuincena = { ...baseFilters, showAllActivityQuincenas: true };
-    assert.deepEqual(ids(filterTasks(tasks, projects, { ...anyQuincena, selectedAssigneeId: "u2" })), ["b"]);
-    assert.deepEqual(ids(filterTasks(tasks, projects, { ...anyQuincena, selectedAssigneeId: "__unassigned__" })), ["d"]);
+    assert.deepEqual(ids(filterTasks(tasks, projects, { ...baseFilters, selectedAssigneeId: "u2" })), ["b"]);
+    assert.deepEqual(ids(filterTasks(tasks, projects, { ...baseFilters, selectedAssigneeId: "__unassigned__" })), ["d"]);
   });
 
-  it("limits a chosen person to the selected quincena unless showing all", () => {
+  it("limits the whole team list to the selected quincena", () => {
     const range = { startKey: "2026-10-01", endKey: "2026-10-15" };
-    const withPerson = { ...baseFilters, selectedAssigneeId: "u1", activityRange: range };
-    assert.deepEqual(ids(filterTasks(tasks, projects, withPerson)), ["a"]);
+    const withRange = { ...baseFilters, activityRange: range };
+    assert.deepEqual(ids(filterTasks(tasks, projects, withRange)), ["a", "d"]);
     assert.deepEqual(
-      ids(filterTasks(tasks, projects, { ...withPerson, activityRange: { startKey: "2026-11-01", endKey: "2026-11-15" } })),
+      ids(filterTasks(tasks, projects, { ...withRange, activityRange: { startKey: "2026-11-01", endKey: "2026-11-15" } })),
       [],
     );
-    assert.deepEqual(ids(filterTasks(tasks, projects, { ...withPerson, showAllActivityQuincenas: true })), ["a"]);
   });
 
   it("workers only search by code or title", () => {
     const worker = { ...baseFilters, canManagePlanning: false };
     assert.deepEqual(ids(filterTasks([task({ id: "x", title: "Guion final", assigneeId: "u1" }), task({ id: "y", code: "REV-9", assigneeId: "u1" })], projects, { ...worker, search: "guion" })), ["x"]);
     assert.deepEqual(ids(filterTasks([task({ id: "x", assigneeId: "u1" }), task({ id: "y", code: "REV-9", assigneeId: "u1" })], projects, { ...worker, search: "rev-9" })), ["y"]);
+  });
+
+  describe("available task academies", () => {
+    const projects = [
+      project({ id: "math", code: "MAT", name: "Curso de Álgebra" }),
+      project({ id: "spanish", code: "ESP", name: "Comprensión lectora" }),
+      project({ id: "other", code: "SOP", name: "Soporte general" }),
+    ];
+
+    it("infers the three academies from project code and name", () => {
+      assert.equal(inferTaskAcademy(projects[0]), "mathematics");
+      assert.equal(inferTaskAcademy(projects[1]), "spanish");
+      assert.equal(inferTaskAcademy(projects[2]), "other");
+    });
+
+    it("groups available tasks in Mathematics, Spanish and Other order", () => {
+      const groups = groupAvailableTasksByAcademy(
+        [
+          task({ id: "other-task", projectId: "other" }),
+          task({ id: "spanish-task", projectId: "spanish" }),
+          task({ id: "math-task", projectId: "math" }),
+        ],
+        projects,
+      );
+
+      assert.deepEqual(
+        groups.map((group) => [
+          group.label,
+          group.projects.flatMap((projectGroup) =>
+            projectGroup.tasks.map((item) => item.id),
+          ),
+        ]),
+        [
+          ["Matemáticas", ["math-task"]],
+          ["Español", ["spanish-task"]],
+          ["Otros", ["other-task"]],
+        ],
+      );
+    });
   });
 
   it("keeps unassigned tasks out of the worker table because they appear in the available section", () => {

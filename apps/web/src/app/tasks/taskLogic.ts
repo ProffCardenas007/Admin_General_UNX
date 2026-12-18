@@ -48,6 +48,41 @@ export const getQuincenaRange = (yearMonth: string, half: HalfMonth) => {
   return { startKey: toDateKey(startDate), endKey: toDateKey(endDate) };
 };
 
+export type QuincenaSelection = {
+  yearMonth: string;
+  half: HalfMonth;
+};
+
+export const getCurrentQuincenaSelection = (
+  today: Date = new Date(),
+): QuincenaSelection => ({
+  yearMonth: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`,
+  half: today.getDate() <= 15 ? "first" : "second",
+});
+
+export const getAdjacentQuincenaSelection = (
+  selection: QuincenaSelection,
+  direction: -1 | 1,
+): QuincenaSelection => {
+  const [year, month] = selection.yearMonth.split("-").map(Number);
+  if (!year || month < 1 || month > 12) {
+    return selection;
+  }
+
+  if (direction === -1 && selection.half === "second") {
+    return { ...selection, half: "first" };
+  }
+  if (direction === 1 && selection.half === "first") {
+    return { ...selection, half: "second" };
+  }
+
+  const adjacentMonth = new Date(year, month - 1 + direction, 1);
+  return {
+    yearMonth: `${adjacentMonth.getFullYear()}-${String(adjacentMonth.getMonth() + 1).padStart(2, "0")}`,
+    half: direction === -1 ? "second" : "first",
+  };
+};
+
 // --------------------------------------------------------------------- urgency
 export const getUrgencyScore = (task: TaskRow, todayKey: string) => {
   if (task.status === "done") {
@@ -110,6 +145,115 @@ export const taskDueSemaforo = (
 // -------------------------------------------------------------------- filters
 export const normalizeAcademy = (value: string) => value.trim().toLocaleLowerCase("es");
 
+export type TaskAcademy = "mathematics" | "spanish" | "other";
+
+export const taskAcademyLabels: Record<TaskAcademy, string> = {
+  mathematics: "Matemáticas",
+  spanish: "Español",
+  other: "Otros",
+};
+
+const normalizeAcademyText = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+export const inferTaskAcademy = (project?: Pick<ProjectRow, "code" | "name"> | null): TaskAcademy => {
+  const text = normalizeAcademyText(`${project?.code ?? ""} ${project?.name ?? ""}`);
+  const includesAny = (keywords: string[]) => keywords.some((keyword) => text.includes(keyword));
+
+  if (
+    includesAny([
+      "matematic",
+      "algebra",
+      "aritmet",
+      "calculo",
+      "estadistic",
+      "geometr",
+      "probabilidad",
+      "trigonometr",
+    ])
+  ) {
+    return "mathematics";
+  }
+
+  if (
+    includesAny([
+      "espanol",
+      "comprension lectora",
+      "gramatic",
+      "habilidad verbal",
+      "literatur",
+      "redaccion",
+    ])
+  ) {
+    return "spanish";
+  }
+
+  return "other";
+};
+
+export type AvailableTaskGroup = {
+  academy: TaskAcademy;
+  label: string;
+  total: number;
+  projects: Array<{
+    projectId: string;
+    label: string;
+    tasks: TaskRow[];
+  }>;
+};
+
+export const groupAvailableTasksByAcademy = (
+  tasks: TaskRow[],
+  projects: ProjectRow[],
+): AvailableTaskGroup[] => {
+  const projectsById = new Map(projects.map((project) => [project.id, project]));
+  const grouped = new Map<TaskAcademy, Map<string, TaskRow[]>>([
+    ["mathematics", new Map()],
+    ["spanish", new Map()],
+    ["other", new Map()],
+  ]);
+
+  tasks.forEach((task) => {
+    const academyProjects = grouped.get(
+      inferTaskAcademy(projectsById.get(task.projectId)),
+    );
+    const projectTasks = academyProjects?.get(task.projectId) ?? [];
+    projectTasks.push(task);
+    academyProjects?.set(task.projectId, projectTasks);
+  });
+
+  return (["mathematics", "spanish", "other"] as const)
+    .map((academy) => {
+      const academyProjects = grouped.get(academy) ?? new Map<string, TaskRow[]>();
+      const projectGroups = [...academyProjects.entries()]
+        .map(([projectId, projectTasks]) => {
+          const project = projectsById.get(projectId);
+          return {
+            projectId,
+            label: project
+              ? `${project.code} · ${project.name}`
+              : "Proyecto no encontrado",
+            tasks: projectTasks,
+          };
+        })
+        .sort((left, right) => left.label.localeCompare(right.label, "es"));
+
+      return {
+        academy,
+        label: taskAcademyLabels[academy],
+        total: projectGroups.reduce(
+          (total, projectGroup) => total + projectGroup.tasks.length,
+          0,
+        ),
+        projects: projectGroups,
+      };
+    })
+    .filter((group) => group.total > 0);
+};
+
 export type TaskFilters = {
   showDoneTasks: boolean;
   canManagePlanning: boolean;
@@ -118,7 +262,6 @@ export type TaskFilters = {
   selectedAcademy: string;
   selectedProjectId: string;
   selectedAssigneeId: string;
-  showAllActivityQuincenas: boolean;
   activityRange: { startKey: string; endKey: string } | null;
 };
 
@@ -148,12 +291,10 @@ export const filterTasks = (tasks: TaskRow[], projects: ProjectRow[], filters: T
           ? !task.assigneeId
           : task.assigneeId === filters.selectedAssigneeId);
       const byActivityQuincena =
-        filters.selectedAssigneeId.length === 0 ||
-        filters.showAllActivityQuincenas ||
-        (!!filters.activityRange &&
-          !!task.dueDate &&
-          task.dueDate >= filters.activityRange.startKey &&
-          task.dueDate <= filters.activityRange.endKey);
+        !filters.activityRange ||
+        (!!task.dueDate &&
+          task.dueDate.slice(0, 10) >= filters.activityRange.startKey &&
+          task.dueDate.slice(0, 10) <= filters.activityRange.endKey);
 
       return (
         matchesSearch(task) &&
